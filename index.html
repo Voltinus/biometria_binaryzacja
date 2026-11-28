@@ -49,70 +49,108 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
         }
+
+        .tabs { display: flex; gap: 8px; margin: 16px 0; }
+        .tabPanel { display: none; }
+        .tabPanel.active { display: block; }
+        .tabButton.active { font-weight: bold; }
+        .thinningImages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+        .thinningImages canvas { width: 100%; height: auto; }
+        @media (max-width: 700px) { .thinningImages { grid-template-columns: 1fr; } }
     </style>
 </head>
 <body>
 
-    <h3>Wczytowanie obrazu</h3>
-
-    <button id="dogButton">Pies</button>
-    <button id="catButton">Kot</button>
-    <button id="loadFileButton">Własny obraz</button>
-
-    <input
-        type="file"
-        id="file"
-        accept=".jpg,.jpeg,.png,.bmp"
-        style="display: none;"
-    />
-
-    <div class="images">
-        <div class="imageContainer">
-            <h3>Oryginał</h3>
-            <img id="image" alt="Oryginalny obraz">
-        </div>
-
-        <div class="imageContainer">
-            <h3>Obraz przetworzony</h3>
-            <canvas id="canvas"></canvas>
-        </div>
+    <div class="tabs">
+        <button class="tabButton active" onclick="showTab('binaryTab', this)">1. Binaryzacja</button>
+        <button class="tabButton" onclick="showTab('thinningTab', this)">2. Ścienianie</button>
     </div>
 
-    <h3>1. Skala szarości</h3>
-    <button onclick="grayscale()">Przetwórz</button>
+    <section id="binaryTab" class="tabPanel active">
+        <h3>Wczytowanie obrazu</h3>
 
-    <h3>2. Histogram obrazu w skali szarości</h3>
-    <canvas id="histogram" width="256" height="150"></canvas>
+        <button id="dogButton">Pies</button>
+        <button id="catButton">Kot</button>
+        <button id="loadFileButton">Własny obraz</button>
 
-    <h3>3. Binaryzacja</h3>
-    <button onclick="binarization()">Przetwórz</button>
-    <input type="range" id="binarizationThreshold" value="128" min="0" max="256" onchange="binarization(this.value)"/>
-    <span id="binarizationThresholdValue"></span>
+        <input
+            type="file"
+            id="file"
+            accept=".jpg,.jpeg,.png,.bmp"
+            style="display: none;"
+        />
 
-    <h3>4. Binaryzacja automatyczna (Otsu)</h3>
-    <button onclick="binarizationOtsu()">Przetwórz metodą Otsu</button>
+        <div class="images">
+            <div class="imageContainer">
+                <h3>Oryginał</h3>
+                <img id="image" alt="Oryginalny obraz">
+            </div>
 
-    <h3>5. Binaryzacja adaptacyjna - Niblack</h3>
+            <div class="imageContainer">
+                <h3>Obraz przetworzony</h3>
+                <canvas id="canvas"></canvas>
+            </div>
+        </div>
 
-    <label>Rozmiar okna:</label>
-    <input type="number" id="windowSize" value="15" min="3" step="2">
+        <h3>1. Skala szarości</h3>
+        <button onclick="grayscale()">Przetwórz</button>
 
-    <label>Parametr k:</label>
-    <input type="number" id="niblackK" value="-0.2" step="0.1">
+        <h3>2. Histogram obrazu w skali szarości</h3>
+        <canvas id="histogram" width="256" height="150"></canvas>
 
-    <button onclick="niblack()">Przetwórz</button>
+        <h3>3. Binaryzacja</h3>
+        <button onclick="binarization()">Przetwórz</button>
+        <input type="range" id="binarizationThreshold" value="128" min="0" max="256" onchange="binarization(this.value)"/>
+        <span id="binarizationThresholdValue"></span>
 
-    <h3>6. Porównanie metod</h3>
-    <button onclick="compareMethods()">Pokaż cztery wyniki obok siebie</button>
-    <div class="comparison">
-        <div><h4>Skala szarości</h4><canvas id="compareGray"></canvas></div>
-        <div><h4>Próg ręczny</h4><canvas id="compareManual"></canvas></div>
-        <div><h4>Metoda Otsu</h4><canvas id="compareOtsu"></canvas></div>
-        <div><h4>Metoda Niblack</h4><canvas id="compareNiblack"></canvas></div>
-    </div>
+        <h3>4. Binaryzacja automatyczna (Otsu)</h3>
+        <button onclick="binarizationOtsu()">Przetwórz metodą Otsu</button>
 
-    <h3>7. Zapis obrazu</h3>
-    <button onclick="saveImage()">Zapisz obraz</button>
+        <h3>5. Binaryzacja adaptacyjna - Niblack</h3>
+
+        <label>Rozmiar okna:</label>
+        <input type="number" id="windowSize" value="15" min="3" step="2">
+
+        <label>Parametr k:</label>
+        <input type="number" id="niblackK" value="-0.2" step="0.1">
+
+        <button onclick="niblack()">Przetwórz</button>
+
+        <h3>6. Porównanie metod</h3>
+        <button onclick="compareMethods()">Pokaż cztery wyniki obok siebie</button>
+        <div class="comparison">
+            <div><h4>Skala szarości</h4><canvas id="compareGray"></canvas></div>
+            <div><h4>Próg ręczny</h4><canvas id="compareManual"></canvas></div>
+            <div><h4>Metoda Otsu</h4><canvas id="compareOtsu"></canvas></div>
+            <div><h4>Metoda Niblack</h4><canvas id="compareNiblack"></canvas></div>
+        </div>
+
+        <h3>7. Zapis obrazu</h3>
+        <button onclick="saveImage()">Zapisz obraz</button>
+    </section>
+
+    <section id="thinningTab" class="tabPanel">
+        <h3>8. Ścienianie Zhang-Suen</h3>
+        <p>Wejście pobierane z aktualnego wyniku binarnego w module 1.</p>
+        <label>Maksymalna liczba iteracji: <input id="maxIterations" type="number" min="1" value="100"></label>
+        <button onclick="runThinning()">Uruchom Zhang-Suen</button>
+        <p>Iteracja: <input id="iterationSlider" type="range" min="0" max="0" value="0" oninput="showThinningIteration(this.value)"> <span id="iterationValue">0</span></p>
+        <p id="thinningStats">Brak wyniku.</p>
+        <div class="thinningImages">
+            <div><h4>Obraz kolorowy</h4><canvas id="thinningOriginal"></canvas></div>
+            <div><h4>Obraz binarny</h4><canvas id="thinningBinary"></canvas></div>
+            <div><h4>Szkielet — wybrana iteracja</h4><canvas id="thinningResult"></canvas></div>
+        </div>
+        <button onclick="saveThinningResult()">Zapisz szkielet</button>
+        <h3>Porównanie z referencją</h3>
+        <button onclick="compareWithReference()">Porównaj z drugą implementacją Zhang-Suen</button>
+        <p id="referenceStats">Referencja jest gotowa do obliczenia.</p>
+        <div class="thinningImages">
+            <div><h4>Własna implementacja</h4><canvas id="comparisonOwn"></canvas></div>
+            <div><h4>Implementacja referencyjna</h4><canvas id="referenceCanvas"></canvas></div>
+            <div><h4>Różnice (czerwone)</h4><canvas id="comparisonDiff"></canvas></div>
+        </div>
+    </section>
 
 
     <script>
@@ -124,6 +162,180 @@
         const image = document.getElementById("image");
         const canvas = document.getElementById("canvas");
         const ctx = canvas.getContext("2d");
+        let thinningHistory = [];
+
+        function showTab(tabId, button) {
+            document.querySelectorAll(".tabPanel").forEach(panel => panel.classList.remove("active"));
+            document.querySelectorAll(".tabButton").forEach(tabButton => tabButton.classList.remove("active"));
+            document.getElementById(tabId).classList.add("active");
+            button.classList.add("active");
+        }
+
+        function getCurrentBinaryImage() {
+            if (!image.naturalWidth || !image.naturalHeight) return null;
+            if (canvas.width === image.naturalWidth && canvas.height === image.naturalHeight) {
+                const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                let binary = true;
+                for (let i = 0; i < data.data.length; i += 4) {
+                    if (data.data[i] !== 0 && data.data[i] !== 255) { binary = false; break; }
+                }
+                if (binary) return data;
+            }
+            return null;
+        }
+
+        function paintBinaryCanvas(target, pixels, width, height) {
+            target.width = width;
+            target.height = height;
+            const data = target.getContext("2d").createImageData(width, height);
+            for (let p = 0; p < pixels.length; p++) {
+                const value = pixels[p] ? 0 : 255;
+                const i = p * 4;
+                data.data[i] = data.data[i + 1] = data.data[i + 2] = value;
+                data.data[i + 3] = 255;
+            }
+            target.getContext("2d").putImageData(data, 0, 0);
+        }
+
+        function runThinning() {
+            const binaryImage = getCurrentBinaryImage();
+            if (!binaryImage) {
+                alert("Najpierw wykonaj binaryzację w module 1.");
+                return;
+            }
+            const width = binaryImage.width;
+            const height = binaryImage.height;
+            const initial = new Uint8Array(width * height);
+            for (let p = 0; p < initial.length; p++) initial[p] = binaryImage.data[p * 4] < 128 ? 1 : 0;
+            const started = performance.now();
+            const limit = Math.max(1, parseInt(document.getElementById("maxIterations").value, 10) || 100);
+            thinningHistory = [initial];
+            let current = initial;
+            let iterations = 0;
+
+            while (iterations < limit) {
+                let changed = false;
+                for (let phase = 0; phase < 2; phase++) {
+                    const remove = [];
+                    for (let y = 1; y < height - 1; y++) {
+                        for (let x = 1; x < width - 1; x++) {
+                            const p = y * width + x;
+                            if (!current[p]) continue;
+                            const neighbors = [current[p - width], current[p - width + 1], current[p + 1], current[p + width + 1], current[p + width], current[p + width - 1], current[p - 1], current[p - width - 1]];
+                            const count = neighbors.reduce((sum, value) => sum + value, 0);
+                            if (count < 2 || count > 6) continue;
+                            let transitions = 0;
+                            for (let n = 0; n < 8; n++) if (!neighbors[n] && neighbors[(n + 1) % 8]) transitions++;
+                            if (transitions !== 1) continue;
+                            const [p2, p3, p4, p5, p6, p7, p8] = neighbors;
+                            if (phase === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue;
+                            remove.push(p);
+                        }
+                    }
+                    if (remove.length) {
+                        current = current.slice();
+                        remove.forEach(p => current[p] = 0);
+                        changed = true;
+                    }
+                }
+                iterations++;
+                thinningHistory.push(current);
+                if (!changed) break;
+            }
+
+            const elapsed = performance.now() - started;
+            const originalCanvas = document.getElementById("thinningOriginal");
+            originalCanvas.width = image.naturalWidth;
+            originalCanvas.height = image.naturalHeight;
+            originalCanvas.getContext("2d").drawImage(image, 0, 0);
+            paintBinaryCanvas(document.getElementById("thinningBinary"), initial, width, height);
+            const slider = document.getElementById("iterationSlider");
+            slider.max = thinningHistory.length - 1;
+            slider.value = slider.max;
+            document.getElementById("thinningStats").textContent = `Iteracje: ${iterations}; czas: ${elapsed.toFixed(2)} ms.`;
+            showThinningIteration(slider.value);
+        }
+
+        function showThinningIteration(value) {
+            if (!thinningHistory.length) return;
+            const index = Number(value);
+            document.getElementById("iterationValue").textContent = index;
+            paintBinaryCanvas(document.getElementById("thinningResult"), thinningHistory[index], image.naturalWidth, image.naturalHeight);
+        }
+
+        function saveThinningResult() {
+            if (!thinningHistory.length) { alert("Najpierw uruchom Zhang-Suen."); return; }
+            const result = document.getElementById("thinningResult");
+            const link = document.createElement("a");
+            link.download = "szkielet.png";
+            link.href = result.toDataURL("image/png");
+            link.click();
+        }
+
+        function compareWithReference() {
+            if (!thinningHistory.length) {
+                alert("Najpierw uruchom Zhang-Suen.");
+                return;
+            }
+            const own = thinningHistory[thinningHistory.length - 1];
+            const width = image.naturalWidth;
+            const height = image.naturalHeight;
+            const reference = thinningHistory[0].slice();
+            let changed;
+            let iterations = 0;
+            do {
+                changed = false;
+                for (let phase = 0; phase < 2; phase++) {
+                    const remove = [];
+                    for (let y = 1; y < height - 1; y++) {
+                        for (let x = 1; x < width - 1; x++) {
+                            const p = y * width + x;
+                            if (!reference[p]) continue;
+                            const ring = [reference[p - width], reference[p - width + 1], reference[p + 1], reference[p + width + 1], reference[p + width], reference[p + width - 1], reference[p - 1], reference[p - width - 1]];
+                            const count = ring.reduce((total, value) => total + value, 0);
+                            if (count < 2 || count > 6) continue;
+                            let transitions = 0;
+                            for (let n = 0; n < 8; n++) if (!ring[n] && ring[(n + 1) % 8]) transitions++;
+                            if (transitions !== 1) continue;
+                            const [p2, p3, p4, p5, p6, p7, p8] = ring;
+                            const violates = phase === 0
+                                ? (p2 * p4 * p6 || p4 * p6 * p8)
+                                : (p2 * p4 * p8 || p2 * p6 * p8);
+                            if (violates) continue;
+                            remove.push(p);
+                        }
+                    }
+                    for (const p of remove) reference[p] = 0;
+                    if (remove.length) changed = true;
+                }
+                iterations++;
+            } while (changed && iterations < 10000);
+
+            const ownCanvas = document.getElementById("comparisonOwn");
+            paintBinaryCanvas(ownCanvas, own, width, height);
+            paintBinaryCanvas(document.getElementById("referenceCanvas"), reference, width, height);
+
+            const diffCanvas = document.getElementById("comparisonDiff");
+            diffCanvas.width = width;
+            diffCanvas.height = height;
+            const diff = diffCanvas.getContext("2d").createImageData(width, height);
+            let differenceCount = 0;
+            for (let p = 0; p < own.length; p++) {
+                const i = p * 4;
+                if (own[p] !== reference[p]) {
+                    diff.data[i] = 255;
+                    diff.data[i + 1] = 0;
+                    diff.data[i + 2] = 0;
+                    differenceCount++;
+                } else {
+                    const value = own[p] ? 0 : 255;
+                    diff.data[i] = diff.data[i + 1] = diff.data[i + 2] = value;
+                }
+                diff.data[i + 3] = 255;
+            }
+            diffCanvas.getContext("2d").putImageData(diff, 0, 0);
+            document.getElementById("referenceStats").textContent = `Różne piksele: ${differenceCount} z ${own.length}. Referencyjne iteracje: ${iterations}.`;
+        }
 
         function showComparisonResults(results) {
             ["compareGray", "compareManual", "compareOtsu", "compareNiblack"].forEach((id, index) => {
