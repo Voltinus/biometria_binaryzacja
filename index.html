@@ -31,6 +31,24 @@
         #imageHidden {
             display: none;
         }
+
+        .comparison {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .comparison canvas {
+            width: 100%;
+            height: auto;
+        }
+
+        @media (max-width: 700px) {
+            .comparison {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
     </style>
 </head>
 <body>
@@ -84,7 +102,16 @@
 
     <button onclick="niblack()">Przetwórz</button>
 
-    <h3>6. Zapis obrazu</h3>
+    <h3>6. Porównanie metod</h3>
+    <button onclick="compareMethods()">Pokaż cztery wyniki obok siebie</button>
+    <div class="comparison">
+        <div><h4>Skala szarości</h4><canvas id="compareGray"></canvas></div>
+        <div><h4>Próg ręczny</h4><canvas id="compareManual"></canvas></div>
+        <div><h4>Metoda Otsu</h4><canvas id="compareOtsu"></canvas></div>
+        <div><h4>Metoda Niblack</h4><canvas id="compareNiblack"></canvas></div>
+    </div>
+
+    <h3>7. Zapis obrazu</h3>
     <button onclick="saveImage()">Zapisz obraz</button>
 
 
@@ -97,6 +124,35 @@
         const image = document.getElementById("image");
         const canvas = document.getElementById("canvas");
         const ctx = canvas.getContext("2d");
+
+        function showComparisonResults(results) {
+            ["compareGray", "compareManual", "compareOtsu", "compareNiblack"].forEach((id, index) => {
+                const resultCanvas = document.getElementById(id);
+                resultCanvas.width = results[index].width;
+                resultCanvas.height = results[index].height;
+                resultCanvas.getContext("2d").putImageData(results[index], 0, 0);
+            });
+        }
+
+        function compareMethods() {
+            if (!image.naturalWidth || !image.naturalHeight) {
+                alert("Najpierw wybierz obraz.");
+                return;
+            }
+
+            const otsu = getOtsuThreshold();
+            const threshold = Number(document.getElementById("binarizationThreshold").value);
+            const results = [
+                getGrayscaleImage(),
+                getBinaryImage(threshold, 0.3, 0.6, 0.1),
+                getBinaryImage(otsu, 0.3, 0.6, 0.1),
+                getNiblackImage()
+            ];
+
+            document.getElementById("binarizationThreshold").value = otsu;
+            document.getElementById("binarizationThresholdValue").innerText = otsu;
+            showComparisonResults(results);
+        }
 
         // Otwieranie okna wyboru pliku
         loadFileButton.addEventListener("click", () => {
@@ -129,21 +185,19 @@
         });
 
         // 1. Konwersja do skali szarości
-        function grayscale() {
+        function getSourceImageData() {
             const width = image.naturalWidth;
             const height = image.naturalHeight;
+            const sourceCanvas = document.createElement("canvas");
+            sourceCanvas.width = width;
+            sourceCanvas.height = height;
+            const sourceContext = sourceCanvas.getContext("2d");
+            sourceContext.drawImage(image, 0, 0, width, height);
+            return sourceContext.getImageData(0, 0, width, height);
+        }
 
-            canvas.width = width;
-            canvas.height = height;
-
-            // Narysowanie oryginału na canvasie
-            ctx.drawImage(image, 0, 0, width, height);
-
-            // Pobranie danych pikseli
-            const imageData = ctx.getImageData(
-                0, 0, width, height
-            );
-
+        function getGrayscaleImage() {
+            const imageData = getSourceImageData();
             const pixels = imageData.data;
 
             for (let i = 0; i < pixels.length; i += 4) {
@@ -165,9 +219,15 @@
                 // Kanał alfa (pixels[i + 3]) pozostaje bez zmian
             }
 
-            // Wyświetlenie zbinaryzowanego obrazu
+            return imageData;
+        }
+
+        function grayscale() {
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const imageData = getGrayscaleImage();
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
             ctx.putImageData(imageData, 0, 0);
-            // Wyświetlanie histogramu
             drawHistogram(imageData);
         }
 
@@ -198,79 +258,45 @@
         }
 
         // 3. Binaryzacja progowa z progiem ustawianym suwakiem (ręcznie).
-        function binarization(threshold = 128) {
+        function getBinaryImage(threshold, redWeight = 0.3, greenWeight = 0.6, blueWeight = 0.1) {
+            const imageData = getSourceImageData();
+            const pixels = imageData.data;
+
+            for (let i = 0; i < pixels.length; i += 4) {
+                const gray = redWeight * pixels[i] + greenWeight * pixels[i + 1] + blueWeight * pixels[i + 2];
+                const value = gray >= threshold ? 255 : 0;
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
+            }
+
+            return imageData;
+        }
+
+        function binarization(threshold) {
+            if (threshold === undefined) threshold = 128;
             if (threshold == 128) {
                 document.getElementById("binarizationThreshold").value = threshold;
             }
 
             document.getElementById("binarizationThresholdValue").innerText = threshold;
-
-            const width = image.naturalWidth;
-            const height = image.naturalHeight;
-
-            canvas.width = width;
-            canvas.height = height;
-
-            // Narysowanie oryginału na canvasie
-            ctx.drawImage(image, 0, 0, width, height);
-
-            // Pobranie danych pikseli
-            const imageData = ctx.getImageData(
-                0, 0, width, height
-            );
-
-            const pixels = imageData.data;
-
-            for (let i = 0; i < pixels.length; i += 4) {
-                const r = pixels[i];
-                const g = pixels[i + 1];
-                const b = pixels[i + 2];
-
-                // Obliczenie jasności piksela
-                const gray = 0.3 * r + 0.6 * g + 0.1 * b;
-
-                // Zamiana piksela na czarny lub biały
-                const value = gray >= threshold ? 255 : 0;
-
-                pixels[i]     = value; // R
-                pixels[i + 1] = value; // G
-                pixels[i + 2] = value; // B
-                // Kanał alfa (pixels[i + 3]) pozostaje bez zmian
-            }
-
-            // Wyświetlenie zbinaryzowanego obrazu
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const imageData = getBinaryImage(threshold);
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
             ctx.putImageData(imageData, 0, 0);
         }
     
         // 4. Binaryzacja automatyczna metodą Otsu
-        function binarizationOtsu() {
-            const width = image.naturalWidth;
-            const height = image.naturalHeight;
-
-            if (width === 0 || height === 0) return;
-
-            canvas.width = width;
-            canvas.height = height;
-
-            // Narysowanie oryginału
-            ctx.drawImage(image, 0, 0, width, height);
-            const imageData = ctx.getImageData(0, 0, width, height);
+        function getOtsuThreshold() {
+            const imageData = getSourceImageData();
             const pixels = imageData.data;
-            const totalPixels = width * height;
+            const totalPixels = imageData.width * imageData.height;
 
             // Inicjalizacja histogramu i tablicy przechowującej odcienie szarości pikseli
             const histogram = new Array(256).fill(0);
-            const grayValues = new Uint8Array(totalPixels);
 
             // KROK 1: Konwersja do skali szarości i zliczanie histogramu
-            for (let i = 0, j = 0; i < pixels.length; i += 4, j++) {
-                const r = pixels[i];
-                const g = pixels[i + 1];
-                const b = pixels[i + 2];
-
-                // Wykorzystujemy tę samą wagę jasności co w Twojej funkcji ręcznej
-                const gray = Math.round(0.3 * r + 0.6 * g + 0.1 * b);
-                grayValues[j] = gray;
+            for (let i = 0; i < pixels.length; i += 4) {
+                const gray = Math.round(0.3 * pixels[i] + 0.6 * pixels[i + 1] + 0.1 * pixels[i + 2]);
                 histogram[gray]++;
             }
 
@@ -308,38 +334,25 @@
                 }
             }
 
-            // Aktualizacja suwaka na ekranie, aby pokazywał wyliczony próg
+            return optimalThreshold;
+        }
+
+        function binarizationOtsu() {
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const optimalThreshold = getOtsuThreshold();
             document.getElementById("binarizationThreshold").value = optimalThreshold;
             document.getElementById("binarizationThresholdValue").innerText = optimalThreshold;
-
-            // KROK 3: Klasyfikacja pikseli na podstawie wyznaczonego progu
-            for (let i = 0, j = 0; i < pixels.length; i += 4, j++) {
-                const value = grayValues[j] >= optimalThreshold ? 255 : 0;
-
-                pixels[i]     = value; // R
-                pixels[i + 1] = value; // G
-                pixels[i + 2] = value; // B
-            }
-
-            // Wyświetlenie obrazu na canvasie
+            const imageData = getBinaryImage(optimalThreshold, 0.3, 0.6, 0.1);
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
             ctx.putImageData(imageData, 0, 0);
         }
 
         // 5. Binaryzacja adaptacyjna Niblack
-        function niblack() {
-            console.log('niblack start');
-
-            const width = image.naturalWidth;
-            const height = image.naturalHeight;
-
-            if (!width || !height) return;
-
-            canvas.width = width;
-            canvas.height = height;
-
-            ctx.drawImage(image, 0, 0, width, height);
-
-            const imageData = ctx.getImageData(0, 0, width, height);
+        function getNiblackImage() {
+            const imageData = getSourceImageData();
+            const width = imageData.width;
+            const height = imageData.height;
             const pixels = imageData.data;
 
             const size = Math.max(
@@ -402,8 +415,15 @@
                 }
             }
 
+            return imageData;
+        }
+
+        function niblack() {
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const imageData = getNiblackImage();
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
             ctx.putImageData(imageData, 0, 0);
-            console.log('niblack finish');
         }
 
         // 6. Zapis obrazu z canvasa
