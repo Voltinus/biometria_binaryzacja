@@ -175,6 +175,7 @@
             if (!image.naturalWidth || !image.naturalHeight) return null;
             if (canvas.width === image.naturalWidth && canvas.height === image.naturalHeight) {
                 const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                // Canvas modułu 1 jest wejściem do ścieniania tylko wtedy, gdy zawiera czerń i biel.
                 let binary = true;
                 for (let i = 0; i < data.data.length; i += 4) {
                     if (data.data[i] !== 0 && data.data[i] !== 255) { binary = false; break; }
@@ -188,6 +189,7 @@
             target.width = width;
             target.height = height;
             const data = target.getContext("2d").createImageData(width, height);
+            // W tablicy algorytmu 1 oznacza obiekt (czarny), a 0 oznacza tło (białe).
             for (let p = 0; p < pixels.length; p++) {
                 const value = pixels[p] ? 0 : 255;
                 const i = p * 4;
@@ -205,33 +207,45 @@
             }
             const width = binaryImage.width;
             const height = binaryImage.height;
+            // Zhang-Suen pracuje na masce: 1 = piksel obiektu, 0 = tło.
             const initial = new Uint8Array(width * height);
             for (let p = 0; p < initial.length; p++) initial[p] = binaryImage.data[p * 4] < 128 ? 1 : 0;
             const started = performance.now();
             const limit = Math.max(1, parseInt(document.getElementById("maxIterations").value, 10) || 100);
+            // Zapisujemy stan początkowy jako iterację 0, a potem każdy pełny przebieg.
             thinningHistory = [initial];
             let current = initial;
             let iterations = 0;
 
             while (iterations < limit) {
                 let changed = false;
+                // Jedna iteracja składa się z dwóch faz z odmiennymi warunkami sąsiedztwa.
                 for (let phase = 0; phase < 2; phase++) {
+                    // Najpierw oznaczamy piksele; usuwamy je dopiero po przeskanowaniu obrazu,
+                    // aby kolejność odwiedzania pikseli nie zmieniała wyniku fazy.
                     const remove = [];
                     for (let y = 1; y < height - 1; y++) {
                         for (let x = 1; x < width - 1; x++) {
                             const p = y * width + x;
                             if (!current[p]) continue;
+                            // Sąsiedzi P2..P9 w kolejności zgodnej z ruchem wskazówek zegara,
+                            // zaczynając od północy.
                             const neighbors = [current[p - width], current[p - width + 1], current[p + 1], current[p + width + 1], current[p + width], current[p + width - 1], current[p - 1], current[p - width - 1]];
+                            // Piksel brzegowy może być usunięty, gdy ma 2–6 sąsiadów obiektu
+                            // i dokładnie jedno przejście tło→obiekt wokół siebie.
                             const count = neighbors.reduce((sum, value) => sum + value, 0);
                             if (count < 2 || count > 6) continue;
                             let transitions = 0;
                             for (let n = 0; n < 8; n++) if (!neighbors[n] && neighbors[(n + 1) % 8]) transitions++;
                             if (transitions !== 1) continue;
+                            // Warunki fazy 1 i 2 chronią końce linii i jej spójność,
+                            // usuwając piksele na przemian z różnych kierunków.
                             const [p2, p3, p4, p5, p6, p7, p8] = neighbors;
                             if (phase === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue;
                             remove.push(p);
                         }
                     }
+                    // Równoczesne usunięcie wszystkich pikseli zakwalifikowanych w tej fazie.
                     if (remove.length) {
                         current = current.slice();
                         remove.forEach(p => current[p] = 0);
@@ -239,6 +253,7 @@
                     }
                 }
                 iterations++;
+                // Historia umożliwia późniejsze odtworzenie dowolnej iteracji suwakiem.
                 thinningHistory.push(current);
                 if (!changed) break;
             }
@@ -260,6 +275,7 @@
             if (!thinningHistory.length) return;
             const index = Number(value);
             document.getElementById("iterationValue").textContent = index;
+            // Wyświetlamy zapisany stan bez ponownego uruchamiania algorytmu.
             paintBinaryCanvas(document.getElementById("thinningResult"), thinningHistory[index], image.naturalWidth, image.naturalHeight);
         }
 
@@ -280,6 +296,8 @@
             const own = thinningHistory[thinningHistory.length - 1];
             const width = image.naturalWidth;
             const height = image.naturalHeight;
+            // Drugi przebieg liczy końcowy wynik od tej samej maski wejściowej,
+            // bez przechowywania historii iteracji.
             const reference = thinningHistory[0].slice();
             let changed;
             let iterations = 0;
@@ -320,6 +338,7 @@
             diffCanvas.height = height;
             const diff = diffCanvas.getContext("2d").createImageData(width, height);
             let differenceCount = 0;
+            // Czerwony piksel oznacza rozbieżność, czerń/biel oznacza zgodność.
             for (let p = 0; p < own.length; p++) {
                 const i = p * 4;
                 if (own[p] !== reference[p]) {
