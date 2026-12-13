@@ -3,9 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Podstawy Biometrii - Binaryzacja</title>
+    <title>Podstawy Biometrii - System Biometryczny (Moduły 1-3)</title>
 
     <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 16px 24px;
+            color: #1f2937;
+            background-color: #f9fafb;
+        }
+
         .images {
             display: flex;
             gap: 20px;
@@ -24,7 +31,7 @@
             display: block;
         }
 
-        h3 {
+        h3, h4 {
             font-family: Arial, sans-serif;
         }
 
@@ -50,13 +57,168 @@
             }
         }
 
-        .tabs { display: flex; gap: 8px; margin: 16px 0; }
+        .tabs {
+            display: flex;
+            gap: 8px;
+            margin: 16px 0;
+            border-bottom: 2px solid #d1d5db;
+            padding-bottom: 8px;
+        }
+        .tabButton {
+            padding: 8px 16px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
         .tabPanel { display: none; }
         .tabPanel.active { display: block; }
-        .tabButton.active { font-weight: bold; }
+        .tabButton.active {
+            font-weight: bold;
+            background: #2563eb;
+            color: #ffffff;
+            border-color: #2563eb;
+        }
         .thinningImages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
         .thinningImages canvas { width: 100%; height: auto; }
         @media (max-width: 700px) { .thinningImages { grid-template-columns: 1fr; } }
+
+        /* Style dla Modułu 3 - Rozpoznawanie twarzy */
+        .face-card {
+            background: #ffffff;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+        }
+        .face-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .face-btn {
+            padding: 7px 14px;
+            border-radius: 5px;
+            border: 1px solid #2563eb;
+            background: #2563eb;
+            color: #ffffff;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .face-btn:hover { background: #1d4ed8; }
+        .face-btn.secondary {
+            background: #4b5563;
+            border-color: #4b5563;
+        }
+        .face-btn.secondary:hover { background: #374151; }
+        .face-btn.success {
+            background: #059669;
+            border-color: #059669;
+        }
+        .face-btn.success:hover { background: #047857; }
+        .face-btn.warning {
+            background: #d97706;
+            border-color: #d97706;
+        }
+        .face-btn.warning:hover { background: #b45309; }
+
+        .face-pipeline-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 14px;
+            margin-top: 14px;
+        }
+        @media (max-width: 900px) {
+            .face-pipeline-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        .face-box {
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            padding: 10px;
+            background: #f8fafc;
+            text-align: center;
+        }
+        .face-box canvas {
+            max-width: 100%;
+            height: auto;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            display: block;
+            margin: 6px auto;
+        }
+        .decision-banner {
+            padding: 12px 16px;
+            border-radius: 6px;
+            font-size: 14px;
+            line-height: 1.5;
+            margin-top: 10px;
+            border: 1px solid #cbd5e1;
+            background: #f1f5f9;
+        }
+        .decision-accept {
+            background: #dcfce7;
+            border-color: #16a34a;
+            color: #14532d;
+        }
+        .decision-reject {
+            background: #fee2e2;
+            border-color: #dc2626;
+            color: #7f1d1d;
+        }
+        .gallery-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 10px;
+            max-height: 230px;
+            overflow-y: auto;
+            padding: 6px;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            background: #f9fafb;
+        }
+        .gallery-item {
+            width: 96px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 4px;
+            background: #ffffff;
+            text-align: center;
+            font-size: 11px;
+        }
+        .gallery-item canvas {
+            width: 72px;
+            height: 72px;
+            display: block;
+            margin: 0 auto 4px auto;
+            border: 1px solid #e5e7eb;
+        }
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+            margin: 12px 0;
+        }
+        .metric-tile {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 10px;
+            text-align: center;
+        }
+        .metric-tile .val {
+            font-size: 18px;
+            font-weight: bold;
+            color: #1e3a8a;
+        }
+        .metric-tile .lbl {
+            font-size: 12px;
+            color: #4b5563;
+        }
     </style>
 </head>
 <body>
@@ -64,8 +226,10 @@
     <div class="tabs">
         <button class="tabButton active" onclick="showTab('binaryTab', this)">1. Binaryzacja</button>
         <button class="tabButton" onclick="showTab('thinningTab', this)">2. Ścienianie</button>
+        <button class="tabButton" onclick="showTab('faceTab', this)">3. Rozpoznawanie twarzy</button>
     </div>
 
+    <!-- ==================== MODUŁ 1: BINARYZACJA ==================== -->
     <section id="binaryTab" class="tabPanel active">
         <h3>Wczytowanie obrazu</h3>
 
@@ -129,6 +293,7 @@
         <button onclick="saveImage()">Zapisz obraz</button>
     </section>
 
+    <!-- ==================== MODUŁ 2: ŚCIENIANIE ==================== -->
     <section id="thinningTab" class="tabPanel">
         <h3>8. Ścienianie Zhang-Suen</h3>
         <p>Wejście pobierane z aktualnego wyniku binarnego w module 1.</p>
@@ -152,522 +317,143 @@
         </div>
     </section>
 
-
-    <script>
-        const loadFileButton = document.getElementById("loadFileButton");
-        const fileInput = document.getElementById("file");
-        const dogButton = document.getElementById("dogButton");
-        const catButton = document.getElementById("catButton");
-
-        const image = document.getElementById("image");
-        const canvas = document.getElementById("canvas");
-        const ctx = canvas.getContext("2d");
-        let thinningHistory = [];
-
-        function showTab(tabId, button) {
-            document.querySelectorAll(".tabPanel").forEach(panel => panel.classList.remove("active"));
-            document.querySelectorAll(".tabButton").forEach(tabButton => tabButton.classList.remove("active"));
-            document.getElementById(tabId).classList.add("active");
-            button.classList.add("active");
-        }
-
-        function getCurrentBinaryImage() {
-            if (!image.naturalWidth || !image.naturalHeight) return null;
-            if (canvas.width === image.naturalWidth && canvas.height === image.naturalHeight) {
-                const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                // Canvas modułu 1 jest wejściem do ścieniania tylko wtedy, gdy zawiera czerń i biel.
-                let binary = true;
-                for (let i = 0; i < data.data.length; i += 4) {
-                    if (data.data[i] !== 0 && data.data[i] !== 255) { binary = false; break; }
-                }
-                if (binary) return data;
-            }
-            return null;
-        }
-
-        function paintBinaryCanvas(target, pixels, width, height) {
-            target.width = width;
-            target.height = height;
-            const data = target.getContext("2d").createImageData(width, height);
-            // W tablicy algorytmu 1 oznacza obiekt (czarny), a 0 oznacza tło (białe).
-            for (let p = 0; p < pixels.length; p++) {
-                const value = pixels[p] ? 0 : 255;
-                const i = p * 4;
-                data.data[i] = data.data[i + 1] = data.data[i + 2] = value;
-                data.data[i + 3] = 255;
-            }
-            target.getContext("2d").putImageData(data, 0, 0);
-        }
-
-        function runThinning() {
-            const binaryImage = getCurrentBinaryImage();
-            if (!binaryImage) {
-                alert("Najpierw wykonaj binaryzację w module 1.");
-                return;
-            }
-            const width = binaryImage.width;
-            const height = binaryImage.height;
-            // Zhang-Suen pracuje na masce: 1 = piksel obiektu, 0 = tło.
-            const initial = new Uint8Array(width * height);
-            for (let p = 0; p < initial.length; p++) initial[p] = binaryImage.data[p * 4] < 128 ? 1 : 0;
-            const started = performance.now();
-            const limit = Math.max(1, parseInt(document.getElementById("maxIterations").value, 10) || 100);
-            // Zapisujemy stan początkowy jako iterację 0, a potem każdy pełny przebieg.
-            thinningHistory = [initial];
-            let current = initial;
-            let iterations = 0;
-
-            while (iterations < limit) {
-                let changed = false;
-                // Jedna iteracja składa się z dwóch faz z odmiennymi warunkami sąsiedztwa.
-                for (let phase = 0; phase < 2; phase++) {
-                    // Najpierw oznaczamy piksele; usuwamy je dopiero po przeskanowaniu obrazu,
-                    // aby kolejność odwiedzania pikseli nie zmieniała wyniku fazy.
-                    const remove = [];
-                    for (let y = 1; y < height - 1; y++) {
-                        for (let x = 1; x < width - 1; x++) {
-                            const p = y * width + x;
-                            if (!current[p]) continue;
-                            // Sąsiedzi P2..P9 w kolejności zgodnej z ruchem wskazówek zegara,
-                            // zaczynając od północy.
-                            const neighbors = [current[p - width], current[p - width + 1], current[p + 1], current[p + width + 1], current[p + width], current[p + width - 1], current[p - 1], current[p - width - 1]];
-                            // Piksel brzegowy może być usunięty, gdy ma 2–6 sąsiadów obiektu
-                            // i dokładnie jedno przejście tło→obiekt wokół siebie.
-                            const count = neighbors.reduce((sum, value) => sum + value, 0);
-                            if (count < 2 || count > 6) continue;
-                            let transitions = 0;
-                            for (let n = 0; n < 8; n++) if (!neighbors[n] && neighbors[(n + 1) % 8]) transitions++;
-                            if (transitions !== 1) continue;
-                            // Warunki fazy 1 i 2 chronią końce linii i jej spójność,
-                            // usuwając piksele na przemian z różnych kierunków.
-                            const [p2, p3, p4, p5, p6, p7, p8] = neighbors;
-                            if (phase === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue;
-                            remove.push(p);
-                        }
-                    }
-                    // Równoczesne usunięcie wszystkich pikseli zakwalifikowanych w tej fazie.
-                    if (remove.length) {
-                        current = current.slice();
-                        remove.forEach(p => current[p] = 0);
-                        changed = true;
-                    }
-                }
-                iterations++;
-                // Historia umożliwia późniejsze odtworzenie dowolnej iteracji suwakiem.
-                thinningHistory.push(current);
-                if (!changed) break;
-            }
-
-            const elapsed = performance.now() - started;
-            const originalCanvas = document.getElementById("thinningOriginal");
-            originalCanvas.width = image.naturalWidth;
-            originalCanvas.height = image.naturalHeight;
-            originalCanvas.getContext("2d").drawImage(image, 0, 0);
-            paintBinaryCanvas(document.getElementById("thinningBinary"), initial, width, height);
-            const slider = document.getElementById("iterationSlider");
-            slider.max = thinningHistory.length - 1;
-            slider.value = slider.max;
-            document.getElementById("thinningStats").textContent = `Iteracje: ${iterations}; czas: ${elapsed.toFixed(2)} ms.`;
-            showThinningIteration(slider.value);
-        }
-
-        function showThinningIteration(value) {
-            if (!thinningHistory.length) return;
-            const index = Number(value);
-            document.getElementById("iterationValue").textContent = index;
-            // Wyświetlamy zapisany stan bez ponownego uruchamiania algorytmu.
-            paintBinaryCanvas(document.getElementById("thinningResult"), thinningHistory[index], image.naturalWidth, image.naturalHeight);
-        }
-
-        function saveThinningResult() {
-            if (!thinningHistory.length) { alert("Najpierw uruchom Zhang-Suen."); return; }
-            const result = document.getElementById("thinningResult");
-            const link = document.createElement("a");
-            link.download = "szkielet.png";
-            link.href = result.toDataURL("image/png");
-            link.click();
-        }
-
-        function compareWithReference() {
-            if (!thinningHistory.length) {
-                alert("Najpierw uruchom Zhang-Suen.");
-                return;
-            }
-            const own = thinningHistory[thinningHistory.length - 1];
-            const width = image.naturalWidth;
-            const height = image.naturalHeight;
-            // Drugi przebieg liczy końcowy wynik od tej samej maski wejściowej,
-            // bez przechowywania historii iteracji.
-            const reference = thinningHistory[0].slice();
-            let changed;
-            let iterations = 0;
-            do {
-                changed = false;
-                for (let phase = 0; phase < 2; phase++) {
-                    const remove = [];
-                    for (let y = 1; y < height - 1; y++) {
-                        for (let x = 1; x < width - 1; x++) {
-                            const p = y * width + x;
-                            if (!reference[p]) continue;
-                            const ring = [reference[p - width], reference[p - width + 1], reference[p + 1], reference[p + width + 1], reference[p + width], reference[p + width - 1], reference[p - 1], reference[p - width - 1]];
-                            const count = ring.reduce((total, value) => total + value, 0);
-                            if (count < 2 || count > 6) continue;
-                            let transitions = 0;
-                            for (let n = 0; n < 8; n++) if (!ring[n] && ring[(n + 1) % 8]) transitions++;
-                            if (transitions !== 1) continue;
-                            const [p2, p3, p4, p5, p6, p7, p8] = ring;
-                            const violates = phase === 0
-                                ? (p2 * p4 * p6 || p4 * p6 * p8)
-                                : (p2 * p4 * p8 || p2 * p6 * p8);
-                            if (violates) continue;
-                            remove.push(p);
-                        }
-                    }
-                    for (const p of remove) reference[p] = 0;
-                    if (remove.length) changed = true;
-                }
-                iterations++;
-            } while (changed && iterations < 10000);
-
-            const ownCanvas = document.getElementById("comparisonOwn");
-            paintBinaryCanvas(ownCanvas, own, width, height);
-            paintBinaryCanvas(document.getElementById("referenceCanvas"), reference, width, height);
-
-            const diffCanvas = document.getElementById("comparisonDiff");
-            diffCanvas.width = width;
-            diffCanvas.height = height;
-            const diff = diffCanvas.getContext("2d").createImageData(width, height);
-            let differenceCount = 0;
-            // Czerwony piksel oznacza rozbieżność, czerń/biel oznacza zgodność.
-            for (let p = 0; p < own.length; p++) {
-                const i = p * 4;
-                if (own[p] !== reference[p]) {
-                    diff.data[i] = 255;
-                    diff.data[i + 1] = 0;
-                    diff.data[i + 2] = 0;
-                    differenceCount++;
-                } else {
-                    const value = own[p] ? 0 : 255;
-                    diff.data[i] = diff.data[i + 1] = diff.data[i + 2] = value;
-                }
-                diff.data[i + 3] = 255;
-            }
-            diffCanvas.getContext("2d").putImageData(diff, 0, 0);
-            document.getElementById("referenceStats").textContent = `Różne piksele: ${differenceCount} z ${own.length}. Referencyjne iteracje: ${iterations}.`;
-        }
-
-        function showComparisonResults(results) {
-            ["compareGray", "compareManual", "compareOtsu", "compareNiblack"].forEach((id, index) => {
-                const resultCanvas = document.getElementById(id);
-                resultCanvas.width = results[index].width;
-                resultCanvas.height = results[index].height;
-                resultCanvas.getContext("2d").putImageData(results[index], 0, 0);
-            });
-        }
-
-        function compareMethods() {
-            if (!image.naturalWidth || !image.naturalHeight) {
-                alert("Najpierw wybierz obraz.");
-                return;
-            }
-
-            const otsu = getOtsuThreshold();
-            const threshold = Number(document.getElementById("binarizationThreshold").value);
-            const results = [
-                getGrayscaleImage(),
-                getBinaryImage(threshold, 0.3, 0.6, 0.1),
-                getBinaryImage(otsu, 0.3, 0.6, 0.1),
-                getNiblackImage()
-            ];
-
-            document.getElementById("binarizationThreshold").value = otsu;
-            document.getElementById("binarizationThresholdValue").innerText = otsu;
-            showComparisonResults(results);
-        }
-
-        // Otwieranie okna wyboru pliku
-        loadFileButton.addEventListener("click", () => {
-            fileInput.click();
-        });
-
-        // Wczytanie obrazu z pliku
-        fileInput.addEventListener("change", () => {
-            const file = fileInput.files[0];
-
-            if (!file) {
-                return;
-            }
-
-            const reader = new FileReader();
-
-            reader.onload = (event) => {
-                image.src = event.target.result;
-            };
-
-            reader.readAsDataURL(file);
-        });
-
-        dogButton.addEventListener("click", () => {
-            image.src = '/dog.jpg'
-        });
-
-        catButton.addEventListener("click", () => {
-            image.src = '/cat.jpg'
-        });
-
-        // 1. Konwersja do skali szarości
-        function getSourceImageData() {
-            const width = image.naturalWidth;
-            const height = image.naturalHeight;
-            const sourceCanvas = document.createElement("canvas");
-            sourceCanvas.width = width;
-            sourceCanvas.height = height;
-            const sourceContext = sourceCanvas.getContext("2d");
-            sourceContext.drawImage(image, 0, 0, width, height);
-            return sourceContext.getImageData(0, 0, width, height);
-        }
-
-        function getGrayscaleImage() {
-            const imageData = getSourceImageData();
-            const pixels = imageData.data;
-
-            for (let i = 0; i < pixels.length; i += 4) {
-                const r = pixels[i];
-                const g = pixels[i + 1];
-                const b = pixels[i + 2];
-
-                // Obliczenie jasności piksela
-                const gray = 0.299 * r
-                           + 0.587 * g
-                           + 0.114 * b;
-
-                // Zamiana piksela na czarny lub biały
-                const value = gray;
-
-                pixels[i]     = value; // R
-                pixels[i + 1] = value; // G
-                pixels[i + 2] = value; // B
-                // Kanał alfa (pixels[i + 3]) pozostaje bez zmian
-            }
-
-            return imageData;
-        }
-
-        function grayscale() {
-            if (!image.naturalWidth || !image.naturalHeight) return;
-            const imageData = getGrayscaleImage();
-            canvas.width = imageData.width;
-            canvas.height = imageData.height;
-            ctx.putImageData(imageData, 0, 0);
-            drawHistogram(imageData);
-        }
-
-        // 2. Histogram
-        function drawHistogram(imageData) {
-            const histogramCanvas = document.getElementById("histogram");
-            const hctx = histogramCanvas.getContext("2d");
-
-            const histogram = new Array(256).fill(0);
-            const pixels = imageData.data;
-
-            // Zliczanie jasności pikseli
-            for (let i = 0; i < pixels.length; i += 4) {
-                histogram[pixels[i]]++;
-            }
-
-            hctx.clearRect(0, 0, 256, 150);
-
-            const max = Math.max(...histogram);
-
-            // Rysowanie słupków histogramu
-            for (let i = 0; i < 256; i++) {
-                const barHeight = (histogram[i] / max) * 150;
-
-                hctx.fillStyle = "black";
-                hctx.fillRect(i, 150 - barHeight, 1, barHeight);
-            }
-        }
-
-        // 3. Binaryzacja progowa z progiem ustawianym suwakiem (ręcznie).
-        function getBinaryImage(threshold, redWeight = 0.3, greenWeight = 0.6, blueWeight = 0.1) {
-            const imageData = getSourceImageData();
-            const pixels = imageData.data;
-
-            for (let i = 0; i < pixels.length; i += 4) {
-                const gray = redWeight * pixels[i] + greenWeight * pixels[i + 1] + blueWeight * pixels[i + 2];
-                const value = gray >= threshold ? 255 : 0;
-                pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
-            }
-
-            return imageData;
-        }
-
-        function binarization(threshold) {
-            if (threshold === undefined) threshold = 128;
-            if (threshold == 128) {
-                document.getElementById("binarizationThreshold").value = threshold;
-            }
-
-            document.getElementById("binarizationThresholdValue").innerText = threshold;
-            if (!image.naturalWidth || !image.naturalHeight) return;
-            const imageData = getBinaryImage(threshold);
-            canvas.width = imageData.width;
-            canvas.height = imageData.height;
-            ctx.putImageData(imageData, 0, 0);
-        }
-    
-        // 4. Binaryzacja automatyczna metodą Otsu
-        function getOtsuThreshold() {
-            const imageData = getSourceImageData();
-            const pixels = imageData.data;
-            const totalPixels = imageData.width * imageData.height;
-
-            // Inicjalizacja histogramu i tablicy przechowującej odcienie szarości pikseli
-            const histogram = new Array(256).fill(0);
-
-            // KROK 1: Konwersja do skali szarości i zliczanie histogramu
-            for (let i = 0; i < pixels.length; i += 4) {
-                const gray = Math.round(0.3 * pixels[i] + 0.6 * pixels[i + 1] + 0.1 * pixels[i + 2]);
-                histogram[gray]++;
-            }
-
-            // KROK 2: Algorytm Otsu - szukanie optymalnego progu
-            let sum = 0;
-            for (let i = 0; i < 256; i++) {
-                sum += i * histogram[i];
-            }
-
-            let sumB = 0;
-            let wB = 0; // Waga tła (liczba pikseli)
-            let wF = 0; // Waga pierwszego planu
-
-            let maxVariance = 0;
-            let optimalThreshold = 0;
-
-            for (let t = 0; t < 256; t++) {
-                wB += histogram[t];
-                if (wB === 0) continue;
-
-                wF = totalPixels - wB;
-                if (wF === 0) break;
-
-                sumB += t * histogram[t];
-
-                const mB = sumB / wB;            // Średnia tła
-                const mF = (sum - sumB) / wF;    // Średnia pierwszego planu
-
-                // Obliczenie wariancji międzyklasowej
-                const variance = wB * wF * (mB - mF) * (mB - mF);
-
-                if (variance > maxVariance) {
-                    maxVariance = variance;
-                    optimalThreshold = t;
-                }
-            }
-
-            return optimalThreshold;
-        }
-
-        function binarizationOtsu() {
-            if (!image.naturalWidth || !image.naturalHeight) return;
-            const optimalThreshold = getOtsuThreshold();
-            document.getElementById("binarizationThreshold").value = optimalThreshold;
-            document.getElementById("binarizationThresholdValue").innerText = optimalThreshold;
-            const imageData = getBinaryImage(optimalThreshold, 0.3, 0.6, 0.1);
-            canvas.width = imageData.width;
-            canvas.height = imageData.height;
-            ctx.putImageData(imageData, 0, 0);
-        }
-
-        // 5. Binaryzacja adaptacyjna Niblack
-        function getNiblackImage() {
-            const imageData = getSourceImageData();
-            const width = imageData.width;
-            const height = imageData.height;
-            const pixels = imageData.data;
-
-            const size = Math.max(
-                3,
-                parseInt(document.getElementById("windowSize").value) || 15
-            );
-            const radius = Math.floor(size / 2);
-            const k = parseFloat(document.getElementById("niblackK").value) || 0;
-
-            // Zapis jasności wszystkich pikseli
-            const gray = new Array(width * height);
-
-            for (let i = 0; i < pixels.length; i += 4) {
-                gray[i / 4] = Math.round(
-                    0.299 * pixels[i] +
-                    0.587 * pixels[i + 1] +
-                    0.114 * pixels[i + 2]
-                );
-            }
-
-            // Binaryzacja lokalna metodą Niblacka
-            for (let y = 0; y < height; y++) {
-                for (let x = 0; x < width; x++) {
-                    let sum = 0;
-                    let sumSq = 0;
-                    let count = 0;
-
-                    for (let dy = -radius; dy <= radius; dy++) {
-                        for (let dx = -radius; dx <= radius; dx++) {
-                            const nx = x + dx;
-                            const ny = y + dy;
-
-                            if (
-                                nx >= 0 && nx < width &&
-                                ny >= 0 && ny < height
-                            ) {
-                                const value = gray[ny * width + nx];
-                                sum += value;
-                                sumSq += value * value;
-                                count++;
-                            }
-                        }
-                    }
-
-                    const mean = sum / count;
-                    const variance = Math.max(
-                        0,
-                        sumSq / count - mean * mean
-                    );
-                    const stdDev = Math.sqrt(variance);
-
-                    const threshold = mean + k * stdDev;
-                    const value = gray[y * width + x] >= threshold ? 255 : 0;
-
-                    const i = (y * width + x) * 4;
-
-                    pixels[i] = value;
-                    pixels[i + 1] = value;
-                    pixels[i + 2] = value;
-                }
-            }
-
-            return imageData;
-        }
-
-        function niblack() {
-            if (!image.naturalWidth || !image.naturalHeight) return;
-            const imageData = getNiblackImage();
-            canvas.width = imageData.width;
-            canvas.height = imageData.height;
-            ctx.putImageData(imageData, 0, 0);
-        }
-
-        // 6. Zapis obrazu z canvasa
-        function saveImage() {
-            if (canvas.width === 0 || canvas.height === 0) {
-                alert("Brak obrazu do zapisu! Najpierw przetwórz jakiś obraz.");
-                return;
-            }
-            const link = document.createElement("a");
-            link.download = "przetworzony_obraz.png";
-            link.href = canvas.toDataURL("image/png");
-            link.click();
-        }
-    </script>
-</body>
-</html>
+    <!-- ==================== MODUŁ 3: ROZPOZNAWANIE TWARZY (LBPH) ==================== -->
+    <section id="faceTab" class="tabPanel">
+        <h3>9. Rozpoznawanie twarzy – metoda LBPH (Local Binary Patterns Histograms)</h3>
+
+        <!-- KROK 1: Wczytanie zdjęcia i detekcja/normalizacja -->
+        <div class="face-card">
+            <h4>Krok 1: Wczytanie obrazu, wykrywanie twarzy i normalizacja (100×100)</h4>
+            <div class="face-controls">
+                <button class="face-btn" onclick="document.getElementById('faceFileInput').click()">Wczytaj zdjęcie twarzy z pliku</button>
+                <input type="file" id="faceFileInput" accept=".jpg,.jpeg,.png,.bmp,.pgm" style="display: none;" onchange="handleFaceFileUpload(event)">
+                <label style="font-size: 13px;">
+                    <input type="checkbox" id="facePreCropped" onchange="processCurrentFaceImage()">
+                    Obraz już przycięty do twarzy (np. ORL / AT&amp;T)
+                </label>
+                <label style="font-size: 13px;">
+                    <input type="checkbox" id="faceHistEq" checked onchange="processCurrentFaceImage()">
+                    Wyrównanie histogramu (normalizacja oświetlenia)
+                </label>
+            </div>
+
+            <div class="face-controls" style="font-size: 13px; background: #f1f5f9; padding: 8px 12px; border-radius: 5px;">
+                <strong>Korekta ramki twarzy (opcjonalna):</strong>
+                <label>X: <input type="number" id="cropX" style="width:55px" onchange="manualCropUpdate()"></label>
+                <label>Y: <input type="number" id="cropY" style="width:55px" onchange="manualCropUpdate()"></label>
+                <label>Szer.: <input type="number" id="cropW" style="width:55px" onchange="manualCropUpdate()"></label>
+                <label>Wys.: <input type="number" id="cropH" style="width:55px" onchange="manualCropUpdate()"></label>
+                <button class="face-btn secondary" style="padding: 4px 10px;" onclick="autoDetectAndNormalizeFace()">Wykryj automatycznie (Haar-like)</button>
+            </div>
+
+            <div class="face-pipeline-grid">
+                <div class="face-box">
+                    <strong>1. Obraz wejściowy + detekcja</strong>
+                    <canvas id="faceDetectedCanvas" width="200" height="200"></canvas>
+                    <small id="faceDetectionInfo">Brak wczytanego obrazu</small>
+                </div>
+                <div class="face-box">
+                    <strong>2. Twarz po normalizacji (100×100)</strong>
+                    <canvas id="faceNormalizedCanvas" width="100" height="100" style="width: 150px; height: 150px;"></canvas>
+                    <small>Skala szarości, 100×100 px</small>
+                </div>
+                <div class="face-box">
+                    <strong>3. Mapa cech LBP (8-sąsiedztwo)</strong>
+                    <canvas id="faceLbpCanvas" width="100" height="100" style="width: 150px; height: 150px;"></canvas>
+                    <small id="lbpDescriptorInfo">Kody LBP [0..255]</small>
+                </div>
+                <div class="face-box">
+                    <strong>4. Najbliższy obraz z bazy (1-NN)</strong>
+                    <canvas id="faceNearestCanvas" width="100" height="100" style="width: 150px; height: 150px;"></canvas>
+                    <small id="faceNearestInfo">Brak dopasowania</small>
+                </div>
+            </div>
+
+            <div class="face-controls" style="margin-top: 12px;">
+                <button class="face-btn success" onclick="saveFaceCanvas('faceDetectedCanvas', 'twarz_detekcja.png')">Zapisz detekcję</button>
+                <button class="face-btn success" onclick="saveFaceCanvas('faceNormalizedCanvas', 'twarz_znormalizowana_100x100.png')">Zapisz znormalizowaną (100×100)</button>
+                <button class="face-btn success" onclick="saveFaceCanvas('faceLbpCanvas', 'mapa_lbp.png')">Zapisz mapę LBP</button>
+                <button class="face-btn success" onclick="saveFaceCanvas('faceNearestCanvas', 'najblizszy_wzorzec.png')">Zapisz dopasowany wzorzec</button>
+            </div>
+        </div>
+
+        <!-- KROK 2: Parametry LBPH oraz Tryby: Rejestracja, Identyfikacja, Weryfikacja -->
+        <div class="face-card">
+            <h4>Krok 2: Parametry algorytmu LBPH oraz tryby pracy (Rejestracja / Identyfikacja / Weryfikacja)</h4>
+
+            <div class="face-controls">
+                <label><strong>Rozmiar siatki LBP:</strong>
+                    <input type="range" id="lbpGridSize" min="2" max="12" value="8" oninput="onLbphParamChange()">
+                    <span id="lbpGridSizeLabel">8 × 8</span> (wektor cech: <span id="lbpVectorLen">16384</span>)
+                </label>
+
+                <label style="margin-left: 16px;"><strong>Próg decyzyjny (odległość &chi;&sup2;):</strong>
+                    <input type="range" id="faceThresholdSlider" min="1" max="150" step="0.5" value="45" oninput="onThresholdSliderChange()">
+                    <span id="faceThresholdLabel">45.0</span>
+                </label>
+            </div>
+
+            <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 12px 0;">
+
+            <!-- TRYB 1: REJESTRACJA -->
+            <div class="face-controls">
+                <strong>Tryb 1 – Rejestracja (dodanie do bazy):</strong>
+                <input type="text" id="registerPersonName" placeholder="Nazwa / ID osoby (np. Jan_Kowalski)" style="padding: 6px; width: 220px;">
+                <button class="face-btn success" onclick="registerCurrentFace()">Zarejestruj twarz w bazie</button>
+                <button class="face-btn secondary" onclick="clearFaceGallery()">Wyczyść bazę</button>
+            </div>
+
+            <!-- TRYB 2: IDENTYFIKACJA -->
+            <div class="face-controls">
+                <strong>Tryb 2 – Identyfikacja (1:N – „Kto to?”):</strong>
+                <button class="face-btn" onclick="identifyCurrentFace()">Identyfikuj osobę (1-NN)</button>
+            </div>
+
+            <!-- TRYB 3: WERYFIKACJA -->
+            <div class="face-controls">
+                <strong>Tryb 3 – Weryfikacja (1:1 – „Czy to jest osoba X?”):</strong>
+                <select id="verifyPersonSelect" style="padding: 6px; min-width: 180px;">
+                    <option value="">-- Najpierw zarejestruj osoby --</option>
+                </select>
+                <button class="face-btn warning" onclick="verifyCurrentFace()">Weryfikuj tożsamość</button>
+            </div>
+
+            <!-- WYNIK DECYZJI -->
+            <div id="faceDecisionBox" class="decision-banner">
+                <strong>Decyzja systemu:</strong> Brak aktywnego zapytania. Wczytaj twarz z pliku, zarejestruj wzorce w bazie, a następnie uruchom identyfikację lub weryfikację.
+            </div>
+
+            <!-- BAZA ZAREJESTROWANYCH OSÓB -->
+            <div style="margin-top: 14px;">
+                <strong>Zarejestrowana baza twarzy (<span id="galleryCount">0</span> wzorców, <span id="uniquePersonsCount">0</span> osób):</strong>
+                <div id="faceGalleryContainer" class="gallery-grid">
+                    <span style="color: #6b7280; font-size: 13px; padding: 8px;">Baza jest pusta. Dodaj zdjęcia powyżej lub załaduj zbiór testowy poniżej.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- KROK 3: OCENA JAKOŚCI NA ZBIORZE TESTOWYM (FAR, FRR, EER, DOKŁADNOŚĆ) -->
+        <div class="face-card">
+            <h4>Krok 3: Ocena jakości biometrycznej na zbiorze testowym (FAR, FRR, EER, Dokładność)</h4>
+            <p style="font-size: 13px; color: #4b5563; margin-top: 0;">
+                Wczytaj pliki ze zbioru testowego (np. <strong>ORL / AT&amp;T</strong> – folder z podfolderami <code>s1..s40</code> lub zaznaczone pliki <code>.pgm</code>/<code>.png</code>/<code>.jpg</code>). Etykieta osoby jest odczytywana automatycznie z nazwy podfolderu lub prefiksu pliku (np. <code>s1/1.pgm</code> &rarr; <code>s1</code>, <code>osoba1_2.jpg</code> &rarr; <code>osoba1</code>).
+            </p>
+
+            <div class="face-controls">
+                <button class="face-btn" onclick="document.getElementById('datasetFilesInput').click()">Wczytaj pliki zbioru (np. ORL/AT&amp;T)</button>
+                <input type="file" id="datasetFilesInput" multiple accept=".pgm,.jpg,.jpeg,.png,.bmp" style="display: none;" onchange="handleDatasetFilesUpload(event)">
+
+                <button class="face-btn" onclick="document.getElementById('datasetFolderInput').click()">Wczytaj cały folder zbioru</button>
+                <input type="file" id="datasetFolderInput" webkitdirectory directory multiple style="display: none;" onchange="handleDatasetFilesUpload(event)">
+            </div>
+
+            <div class="face-controls">
+                <label style="font-size: 13px;"><strong>Podział trening / test (liczba zdjęć treningowych na osobę):</strong>
+                    <input type="number" id="trainSamplesPerPerson" min="1" max="9" value="5" style="width: 55px;">
+                </label>
+                <button class="face-btn success" onclick="runBiometricEvaluation()">Oblicz FAR, FRR, EER i narysuj wykres</button>
+                <button class="face-btn secondary" onclick="loadTrainSplitIntoGallery()">Załaduj część treningową do bazy powyżej</button>
+                <button class="face-btn success" onclick="saveFaceCanvas('farFrrChartCanvas', 'wykres_FAR_FRR_EER.png')">Zapisz wykres FAR/FRR</button>
+            </div>
+
+            <p id="datasetStatusText" style="font-size: 13px; font-weight: bold; color: #374151;">Zbiór tes
