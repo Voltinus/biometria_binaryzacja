@@ -456,4 +456,1616 @@
                 <button class="face-btn success" onclick="saveFaceCanvas('farFrrChartCanvas', 'wykres_FAR_FRR_EER.png')">Zapisz wykres FAR/FRR</button>
             </div>
 
-            <p id="datasetStatusText" style="font-size: 13px; font-weight: bold; color: #374151;">Zbiór tes
+            <p id="datasetStatusText" style="font-size: 13px; font-weight: bold; color: #374151;">Zbiór testowy: niezaładowany.</p>
+
+            <div class="metrics-grid">
+                <div class="metric-tile">
+                    <div class="val" id="metricAccuracy">-</div>
+                    <div class="lbl">Dokładność identyfikacji (Rank-1)</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="val" id="metricEer">-</div>
+                    <div class="lbl">EER (Equal Error Rate)</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="val" id="metricFar">-</div>
+                    <div class="lbl">FAR (dla aktualnego progu)</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="val" id="metricFrr">-</div>
+                    <div class="lbl">FRR (dla aktualnego progu)</div>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin-top: 10px;">
+                <canvas id="farFrrChartCanvas" width="760" height="340" style="max-width: 100%; border: 1px solid #cbd5e1; background: #ffffff;"></canvas>
+            </div>
+        </div>
+    </section>
+
+
+    <script>
+        const loadFileButton = document.getElementById("loadFileButton");
+        const fileInput = document.getElementById("file");
+        const dogButton = document.getElementById("dogButton");
+        const catButton = document.getElementById("catButton");
+
+        const image = document.getElementById("image");
+        const canvas = document.getElementById("canvas");
+        const ctx = canvas.getContext("2d");
+        let thinningHistory = [];
+
+        function showTab(tabId, button) {
+            document.querySelectorAll(".tabPanel").forEach(panel => panel.classList.remove("active"));
+            document.querySelectorAll(".tabButton").forEach(tabButton => tabButton.classList.remove("active"));
+            document.getElementById(tabId).classList.add("active");
+            button.classList.add("active");
+        }
+
+        function getCurrentBinaryImage() {
+            if (!image.naturalWidth || !image.naturalHeight) return null;
+            if (canvas.width === image.naturalWidth && canvas.height === image.naturalHeight) {
+                const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                // Canvas modułu 1 jest wejściem do ścieniania tylko wtedy, gdy zawiera czerń i biel.
+                let binary = true;
+                for (let i = 0; i < data.data.length; i += 4) {
+                    if (data.data[i] !== 0 && data.data[i] !== 255) { binary = false; break; }
+                }
+                if (binary) return data;
+            }
+            return null;
+        }
+
+        function paintBinaryCanvas(target, pixels, width, height) {
+            target.width = width;
+            target.height = height;
+            const data = target.getContext("2d").createImageData(width, height);
+            // W tablicy algorytmu 1 oznacza obiekt (czarny), a 0 oznacza tło (białe).
+            for (let p = 0; p < pixels.length; p++) {
+                const value = pixels[p] ? 0 : 255;
+                const i = p * 4;
+                data.data[i] = data.data[i + 1] = data.data[i + 2] = value;
+                data.data[i + 3] = 255;
+            }
+            target.getContext("2d").putImageData(data, 0, 0);
+        }
+
+        function runThinning() {
+            const binaryImage = getCurrentBinaryImage();
+            if (!binaryImage) {
+                alert("Najpierw wykonaj binaryzację w module 1.");
+                return;
+            }
+            const width = binaryImage.width;
+            const height = binaryImage.height;
+            // Zhang-Suen pracuje na masce: 1 = piksel obiektu, 0 = tło.
+            const initial = new Uint8Array(width * height);
+            for (let p = 0; p < initial.length; p++) initial[p] = binaryImage.data[p * 4] < 128 ? 1 : 0;
+            const started = performance.now();
+            const limit = Math.max(1, parseInt(document.getElementById("maxIterations").value, 10) || 100);
+            // Zapisujemy stan początkowy jako iterację 0, a potem każdy pełny przebieg.
+            thinningHistory = [initial];
+            let current = initial;
+            let iterations = 0;
+
+            while (iterations < limit) {
+                let changed = false;
+                // Jedna iteracja składa się z dwóch faz z odmiennymi warunkami sąsiedztwa.
+                for (let phase = 0; phase < 2; phase++) {
+                    // Najpierw oznaczamy piksele; usuwamy je dopiero po przeskanowaniu obrazu,
+                    // aby kolejność odwiedzania pikseli nie zmieniała wyniku fazy.
+                    const remove = [];
+                    for (let y = 1; y < height - 1; y++) {
+                        for (let x = 1; x < width - 1; x++) {
+                            const p = y * width + x;
+                            if (!current[p]) continue;
+                            // Sąsiedzi P2..P9 w kolejności zgodnej z ruchem wskazówek zegara,
+                            // zaczynając od północy.
+                            const neighbors = [current[p - width], current[p - width + 1], current[p + 1], current[p + width + 1], current[p + width], current[p + width - 1], current[p - 1], current[p - width - 1]];
+                            // Piksel brzegowy może być usunięty, gdy ma 2–6 sąsiadów obiektu
+                            // i dokładnie jedno przejście tło→obiekt wokół siebie.
+                            const count = neighbors.reduce((sum, value) => sum + value, 0);
+                            if (count < 2 || count > 6) continue;
+                            let transitions = 0;
+                            for (let n = 0; n < 8; n++) if (!neighbors[n] && neighbors[(n + 1) % 8]) transitions++;
+                            if (transitions !== 1) continue;
+                            // Warunki fazy 1 i 2 chronią końce linii i jej spójność,
+                            // usuwając piksele na przemian z różnych kierunków.
+                            const [p2, p3, p4, p5, p6, p7, p8] = neighbors;
+                            if (phase === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue;
+                            remove.push(p);
+                        }
+                    }
+                    // Równoczesne usunięcie wszystkich pikseli zakwalifikowanych w tej fazie.
+                    if (remove.length) {
+                        current = current.slice();
+                        remove.forEach(p => current[p] = 0);
+                        changed = true;
+                    }
+                }
+                iterations++;
+                // Historia umożliwia późniejsze odtworzenie dowolnej iteracji suwakiem.
+                thinningHistory.push(current);
+                if (!changed) break;
+            }
+
+            const elapsed = performance.now() - started;
+            const originalCanvas = document.getElementById("thinningOriginal");
+            originalCanvas.width = image.naturalWidth;
+            originalCanvas.height = image.naturalHeight;
+            originalCanvas.getContext("2d").drawImage(image, 0, 0);
+            paintBinaryCanvas(document.getElementById("thinningBinary"), initial, width, height);
+            const slider = document.getElementById("iterationSlider");
+            slider.max = thinningHistory.length - 1;
+            slider.value = slider.max;
+            document.getElementById("thinningStats").textContent = `Iteracje: ${iterations}; czas: ${elapsed.toFixed(2)} ms.`;
+            showThinningIteration(slider.value);
+        }
+
+        function showThinningIteration(value) {
+            if (!thinningHistory.length) return;
+            const index = Number(value);
+            document.getElementById("iterationValue").textContent = index;
+            // Wyświetlamy zapisany stan bez ponownego uruchamiania algorytmu.
+            paintBinaryCanvas(document.getElementById("thinningResult"), thinningHistory[index], image.naturalWidth, image.naturalHeight);
+        }
+
+        function saveThinningResult() {
+            if (!thinningHistory.length) { alert("Najpierw uruchom Zhang-Suen."); return; }
+            const result = document.getElementById("thinningResult");
+            const link = document.createElement("a");
+            link.download = "szkielet.png";
+            link.href = result.toDataURL("image/png");
+            link.click();
+        }
+
+        function compareWithReference() {
+            if (!thinningHistory.length) {
+                alert("Najpierw uruchom Zhang-Suen.");
+                return;
+            }
+            const own = thinningHistory[thinningHistory.length - 1];
+            const width = image.naturalWidth;
+            const height = image.naturalHeight;
+            // Drugi przebieg liczy końcowy wynik od tej samej maski wejściowej,
+            // bez przechowywania historii iteracji.
+            const reference = thinningHistory[0].slice();
+            let changed;
+            let iterations = 0;
+            do {
+                changed = false;
+                for (let phase = 0; phase < 2; phase++) {
+                    const remove = [];
+                    for (let y = 1; y < height - 1; y++) {
+                        for (let x = 1; x < width - 1; x++) {
+                            const p = y * width + x;
+                            if (!reference[p]) continue;
+                            const ring = [reference[p - width], reference[p - width + 1], reference[p + 1], reference[p + width + 1], reference[p + width], reference[p + width - 1], reference[p - 1], reference[p - width - 1]];
+                            const count = ring.reduce((total, value) => total + value, 0);
+                            if (count < 2 || count > 6) continue;
+                            let transitions = 0;
+                            for (let n = 0; n < 8; n++) if (!ring[n] && ring[(n + 1) % 8]) transitions++;
+                            if (transitions !== 1) continue;
+                            const [p2, p3, p4, p5, p6, p7, p8] = ring;
+                            const violates = phase === 0
+                                ? (p2 * p4 * p6 || p4 * p6 * p8)
+                                : (p2 * p4 * p8 || p2 * p6 * p8);
+                            if (violates) continue;
+                            remove.push(p);
+                        }
+                    }
+                    for (const p of remove) reference[p] = 0;
+                    if (remove.length) changed = true;
+                }
+                iterations++;
+            } while (changed && iterations < 10000);
+
+            const ownCanvas = document.getElementById("comparisonOwn");
+            paintBinaryCanvas(ownCanvas, own, width, height);
+            paintBinaryCanvas(document.getElementById("referenceCanvas"), reference, width, height);
+
+            const diffCanvas = document.getElementById("comparisonDiff");
+            diffCanvas.width = width;
+            diffCanvas.height = height;
+            const diff = diffCanvas.getContext("2d").createImageData(width, height);
+            let differenceCount = 0;
+            // Czerwony piksel oznacza rozbieżność, czerń/biel oznacza zgodność.
+            for (let p = 0; p < own.length; p++) {
+                const i = p * 4;
+                if (own[p] !== reference[p]) {
+                    diff.data[i] = 255;
+                    diff.data[i + 1] = 0;
+                    diff.data[i + 2] = 0;
+                    differenceCount++;
+                } else {
+                    const value = own[p] ? 0 : 255;
+                    diff.data[i] = diff.data[i + 1] = diff.data[i + 2] = value;
+                }
+                diff.data[i + 3] = 255;
+            }
+            diffCanvas.getContext("2d").putImageData(diff, 0, 0);
+            document.getElementById("referenceStats").textContent = `Różne piksele: ${differenceCount} z ${own.length}. Referencyjne iteracje: ${iterations}.`;
+        }
+
+        function showComparisonResults(results) {
+            ["compareGray", "compareManual", "compareOtsu", "compareNiblack"].forEach((id, index) => {
+                const resultCanvas = document.getElementById(id);
+                resultCanvas.width = results[index].width;
+                resultCanvas.height = results[index].height;
+                resultCanvas.getContext("2d").putImageData(results[index], 0, 0);
+            });
+        }
+
+        function compareMethods() {
+            if (!image.naturalWidth || !image.naturalHeight) {
+                alert("Najpierw wybierz obraz.");
+                return;
+            }
+
+            const otsu = getOtsuThreshold();
+            const threshold = Number(document.getElementById("binarizationThreshold").value);
+            const results = [
+                getGrayscaleImage(),
+                getBinaryImage(threshold, 0.3, 0.6, 0.1),
+                getBinaryImage(otsu, 0.3, 0.6, 0.1),
+                getNiblackImage()
+            ];
+
+            document.getElementById("binarizationThreshold").value = otsu;
+            document.getElementById("binarizationThresholdValue").innerText = otsu;
+            showComparisonResults(results);
+        }
+
+        // Otwieranie okna wyboru pliku
+        loadFileButton.addEventListener("click", () => {
+            fileInput.click();
+        });
+
+        // Wczytanie obrazu z pliku
+        fileInput.addEventListener("change", () => {
+            const file = fileInput.files[0];
+
+            if (!file) {
+                return;
+            }
+
+            const reader = new FileReader();
+
+            reader.onload = (event) => {
+                image.src = event.target.result;
+            };
+
+            reader.readAsDataURL(file);
+        });
+
+        dogButton.addEventListener("click", () => {
+            image.src = '/dog.jpg'
+        });
+
+        catButton.addEventListener("click", () => {
+            image.src = '/cat.jpg'
+        });
+
+        // 1. Konwersja do skali szarości
+        function getSourceImageData() {
+            const width = image.naturalWidth;
+            const height = image.naturalHeight;
+            const sourceCanvas = document.createElement("canvas");
+            sourceCanvas.width = width;
+            sourceCanvas.height = height;
+            const sourceContext = sourceCanvas.getContext("2d");
+            sourceContext.drawImage(image, 0, 0, width, height);
+            return sourceContext.getImageData(0, 0, width, height);
+        }
+
+        function getGrayscaleImage() {
+            const imageData = getSourceImageData();
+            const pixels = imageData.data;
+
+            for (let i = 0; i < pixels.length; i += 4) {
+                const r = pixels[i];
+                const g = pixels[i + 1];
+                const b = pixels[i + 2];
+
+                // Obliczenie jasności piksela
+                const gray = 0.299 * r
+                           + 0.587 * g
+                           + 0.114 * b;
+
+                // Zamiana piksela na czarny lub biały
+                const value = gray;
+
+                pixels[i]     = value; // R
+                pixels[i + 1] = value; // G
+                pixels[i + 2] = value; // B
+                // Kanał alfa (pixels[i + 3]) pozostaje bez zmian
+            }
+
+            return imageData;
+        }
+
+        function grayscale() {
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const imageData = getGrayscaleImage();
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
+            ctx.putImageData(imageData, 0, 0);
+            drawHistogram(imageData);
+        }
+
+        // 2. Histogram
+        function drawHistogram(imageData) {
+            const histogramCanvas = document.getElementById("histogram");
+            const hctx = histogramCanvas.getContext("2d");
+
+            const histogram = new Array(256).fill(0);
+            const pixels = imageData.data;
+
+            // Zliczanie jasności pikseli
+            for (let i = 0; i < pixels.length; i += 4) {
+                histogram[pixels[i]]++;
+            }
+
+            hctx.clearRect(0, 0, 256, 150);
+
+            const max = Math.max(...histogram);
+
+            // Rysowanie słupków histogramu
+            for (let i = 0; i < 256; i++) {
+                const barHeight = (histogram[i] / max) * 150;
+
+                hctx.fillStyle = "black";
+                hctx.fillRect(i, 150 - barHeight, 1, barHeight);
+            }
+        }
+
+        // 3. Binaryzacja progowa z progiem ustawianym suwakiem (ręcznie).
+        function getBinaryImage(threshold, redWeight = 0.3, greenWeight = 0.6, blueWeight = 0.1) {
+            const imageData = getSourceImageData();
+            const pixels = imageData.data;
+
+            for (let i = 0; i < pixels.length; i += 4) {
+                const gray = redWeight * pixels[i] + greenWeight * pixels[i + 1] + blueWeight * pixels[i + 2];
+                const value = gray >= threshold ? 255 : 0;
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
+            }
+
+            return imageData;
+        }
+
+        function binarization(threshold) {
+            if (threshold === undefined) threshold = 128;
+            if (threshold == 128) {
+                document.getElementById("binarizationThreshold").value = threshold;
+            }
+
+            document.getElementById("binarizationThresholdValue").innerText = threshold;
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const imageData = getBinaryImage(threshold);
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
+            ctx.putImageData(imageData, 0, 0);
+        }
+    
+        // 4. Binaryzacja automatyczna metodą Otsu
+        function getOtsuThreshold() {
+            const imageData = getSourceImageData();
+            const pixels = imageData.data;
+            const totalPixels = imageData.width * imageData.height;
+
+            // Inicjalizacja histogramu i tablicy przechowującej odcienie szarości pikseli
+            const histogram = new Array(256).fill(0);
+
+            // KROK 1: Konwersja do skali szarości i zliczanie histogramu
+            for (let i = 0; i < pixels.length; i += 4) {
+                const gray = Math.round(0.3 * pixels[i] + 0.6 * pixels[i + 1] + 0.1 * pixels[i + 2]);
+                histogram[gray]++;
+            }
+
+            // KROK 2: Algorytm Otsu - szukanie optymalnego progu
+            let sum = 0;
+            for (let i = 0; i < 256; i++) {
+                sum += i * histogram[i];
+            }
+
+            let sumB = 0;
+            let wB = 0; // Waga tła (liczba pikseli)
+            let wF = 0; // Waga pierwszego planu
+
+            let maxVariance = 0;
+            let optimalThreshold = 0;
+
+            for (let t = 0; t < 256; t++) {
+                wB += histogram[t];
+                if (wB === 0) continue;
+
+                wF = totalPixels - wB;
+                if (wF === 0) break;
+
+                sumB += t * histogram[t];
+
+                const mB = sumB / wB;            // Średnia tła
+                const mF = (sum - sumB) / wF;    // Średnia pierwszego planu
+
+                // Obliczenie wariancji międzyklasowej
+                const variance = wB * wF * (mB - mF) * (mB - mF);
+
+                if (variance > maxVariance) {
+                    maxVariance = variance;
+                    optimalThreshold = t;
+                }
+            }
+
+            return optimalThreshold;
+        }
+
+        function binarizationOtsu() {
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const optimalThreshold = getOtsuThreshold();
+            document.getElementById("binarizationThreshold").value = optimalThreshold;
+            document.getElementById("binarizationThresholdValue").innerText = optimalThreshold;
+            const imageData = getBinaryImage(optimalThreshold, 0.3, 0.6, 0.1);
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        // 5. Binaryzacja adaptacyjna Niblack
+        function getNiblackImage() {
+            const imageData = getSourceImageData();
+            const width = imageData.width;
+            const height = imageData.height;
+            const pixels = imageData.data;
+
+            const size = Math.max(
+                3,
+                parseInt(document.getElementById("windowSize").value) || 15
+            );
+            const radius = Math.floor(size / 2);
+            const k = parseFloat(document.getElementById("niblackK").value) || 0;
+
+            // Zapis jasności wszystkich pikseli
+            const gray = new Array(width * height);
+
+            for (let i = 0; i < pixels.length; i += 4) {
+                gray[i / 4] = Math.round(
+                    0.299 * pixels[i] +
+                    0.587 * pixels[i + 1] +
+                    0.114 * pixels[i + 2]
+                );
+            }
+
+            // Binaryzacja lokalna metodą Niblacka
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    let sum = 0;
+                    let sumSq = 0;
+                    let count = 0;
+
+                    for (let dy = -radius; dy <= radius; dy++) {
+                        for (let dx = -radius; dx <= radius; dx++) {
+                            const nx = x + dx;
+                            const ny = y + dy;
+
+                            if (
+                                nx >= 0 && nx < width &&
+                                ny >= 0 && ny < height
+                            ) {
+                                const value = gray[ny * width + nx];
+                                sum += value;
+                                sumSq += value * value;
+                                count++;
+                            }
+                        }
+                    }
+
+                    const mean = sum / count;
+                    const variance = Math.max(
+                        0,
+                        sumSq / count - mean * mean
+                    );
+                    const stdDev = Math.sqrt(variance);
+
+                    const threshold = mean + k * stdDev;
+                    const value = gray[y * width + x] >= threshold ? 255 : 0;
+
+                    const i = (y * width + x) * 4;
+
+                    pixels[i] = value;
+                    pixels[i + 1] = value;
+                    pixels[i + 2] = value;
+                }
+            }
+
+            return imageData;
+        }
+
+        function niblack() {
+            if (!image.naturalWidth || !image.naturalHeight) return;
+            const imageData = getNiblackImage();
+            canvas.width = imageData.width;
+            canvas.height = imageData.height;
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        // 6. Zapis obrazu z canvasa
+        function saveImage() {
+            if (canvas.width === 0 || canvas.height === 0) {
+                alert("Brak obrazu do zapisu! Najpierw przetwórz jakiś obraz.");
+                return;
+            }
+            const link = document.createElement("a");
+            link.download = "przetworzony_obraz.png";
+            link.href = canvas.toDataURL("image/png");
+            link.click();
+        }
+
+        // =========================================================================
+        // MODUŁ 3: ROZPOZNAWANIE TWARZY (DETEKCJA + NORMALIZACJA + LBPH + FAR/FRR/EER)
+        // =========================================================================
+        const FACE_NORM_SIZE = 100; // Stały rozmiar znormalizowanej twarzy: 100x100
+        let currentSourceFaceImg = null;      // Obiekt HTMLCanvasElement aktualnego zdjęcia
+        let currentFaceBBox = null;           // { x, y, w, h, method }
+        let currentNormalizedGray = null;     // Uint8Array(100 * 100)
+        let currentLbpMap = null;             // Uint8Array(100 * 100)
+        let faceGallery = [];                 // [{ id, label, gray100, gridSize, descriptor }]
+        let evaluationDataset = [];           // [{ label, gray100 }]
+        let lastEvaluationSweep = null;       // Dane do przerysowania wykresu FAR/FRR po zmianie suwaka progu
+        let lastQueryMode = null;             // 'identify' lub 'verify'
+
+        // --- Parser plików PGM (P2 ASCII / P5 binarny - standard zbioru ORL/AT&T) ---
+        function parsePgmToCanvas(arrayBuffer) {
+            const bytes = new Uint8Array(arrayBuffer);
+            let idx = 0;
+
+            function nextToken() {
+                while (idx < bytes.length) {
+                    const c = bytes[idx];
+                    if (c === 35) { // '#' komentarz do końca linii
+                        while (idx < bytes.length && bytes[idx] !== 10) idx++;
+                    } else if (c === 9 || c === 10 || c === 13 || c === 32) {
+                        idx++;
+                    } else {
+                        break;
+                    }
+                }
+                let start = idx;
+                while (idx < bytes.length) {
+                    const c = bytes[idx];
+                    if (c === 9 || c === 10 || c === 13 || c === 32 || c === 35) break;
+                    idx++;
+                }
+                return new TextDecoder("ascii").decode(bytes.subarray(start, idx));
+            }
+
+            const magic = nextToken();
+            if (magic !== "P5" && magic !== "P2") {
+                throw new Error("Nieobsługiwany nagłówek PGM: " + magic);
+            }
+            const width = parseInt(nextToken(), 10);
+            const height = parseInt(nextToken(), 10);
+            const maxVal = parseInt(nextToken(), 10) || 255;
+
+            const offCanvas = document.createElement("canvas");
+            offCanvas.width = width;
+            offCanvas.height = height;
+            const octx = offCanvas.getContext("2d");
+            const imgData = octx.createImageData(width, height);
+
+            if (magic === "P5") {
+                // Pomiń pojedynczy znak biały po maxVal
+                if (idx < bytes.length && (bytes[idx] === 10 || bytes[idx] === 13 || bytes[idx] === 32 || bytes[idx] === 9)) {
+                    idx++;
+                }
+                for (let p = 0; p < width * height; p++) {
+                    const raw = bytes[idx + p] !== undefined ? bytes[idx + p] : 0;
+                    const val = Math.round((raw / maxVal) * 255);
+                    const o = p * 4;
+                    imgData.data[o] = imgData.data[o + 1] = imgData.data[o + 2] = val;
+                    imgData.data[o + 3] = 255;
+                }
+            } else {
+                for (let p = 0; p < width * height; p++) {
+                    const raw = parseInt(nextToken(), 10) || 0;
+                    const val = Math.round((raw / maxVal) * 255);
+                    const o = p * 4;
+                    imgData.data[o] = imgData.data[o + 1] = imgData.data[o + 2] = val;
+                    imgData.data[o + 3] = 255;
+                }
+            }
+            octx.putImageData(imgData, 0, 0);
+            return offCanvas;
+        }
+
+        function loadAnyImageFileAsCanvas(file) {
+            return new Promise((resolve, reject) => {
+                const lower = file.name.toLowerCase();
+                if (lower.endsWith(".pgm")) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        try {
+                            resolve(parsePgmToCanvas(e.target.result));
+                        } catch (err) {
+                            reject(err);
+                        }
+                    };
+                    reader.onerror = reject;
+                    reader.readAsArrayBuffer(file);
+                } else {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const c = document.createElement("canvas");
+                            c.width = img.naturalWidth;
+                            c.height = img.naturalHeight;
+                            c.getContext("2d").drawImage(img, 0, 0);
+                            resolve(c);
+                        };
+                        img.onerror = reject;
+                        img.src = e.target.result;
+                    };
+                    reader.onerror = reject;
+                    reader.readAsDataURL(file);
+                }
+            });
+        }
+
+        async function handleFaceFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            try {
+                currentSourceFaceImg = await loadAnyImageFileAsCanvas(file);
+                // Automatycznie zaznacz tryb pełnego kadru dla małych obrazów typu ORL (np. 92x112)
+                if (currentSourceFaceImg.width <= 130 && currentSourceFaceImg.height <= 140) {
+                    document.getElementById("facePreCropped").checked = true;
+                }
+                await autoDetectAndNormalizeFace();
+            } catch (err) {
+                alert("Błąd wczytywania pliku obrazu: " + err.message);
+            }
+        }
+
+        // --- Detekcja twarzy (Haar-like Integral Image Cascade + browser FaceDetector fallback) ---
+        async function detectFaceBoundingBox(sourceCanvas) {
+            const w = sourceCanvas.width;
+            const h = sourceCanvas.height;
+
+            if (document.getElementById("facePreCropped").checked) {
+                return { x: 0, y: 0, w: w, h: h, method: "Pełny kadr (ORL/AT&T)" };
+            }
+
+            // 1. Próba użycia wbudowanego w przeglądarkę API detekcji twarzy (jeśli dostępne)
+            if ("FaceDetector" in window) {
+                try {
+                    const detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
+                    const faces = await detector.detect(sourceCanvas);
+                    if (faces && faces.length > 0) {
+                        const b = faces[0].boundingBox;
+                        return {
+                            x: Math.max(0, Math.round(b.x)),
+                            y: Math.max(0, Math.round(b.y)),
+                            w: Math.min(w, Math.round(b.width)),
+                            h: Math.min(h, Math.round(b.height)),
+                            method: "FaceDetector API"
+                        };
+                    }
+                } catch (_) {
+                    // Fallback do naszego detektora Haar-like
+                }
+            }
+
+            // 2. Wbudowany wieloskalowy detektor oparty na cechach Haar-like i obrazie całkowym (Integral Image)
+            const sctx = sourceCanvas.getContext("2d");
+            const data = sctx.getImageData(0, 0, w, h).data;
+            const gray = new Float64Array(w * h);
+            const skin = new Float64Array(w * h);
+
+            for (let i = 0, p = 0; p < w * h; i += 4, p++) {
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                gray[p] = 0.299 * r + 0.587 * g + 0.114 * b;
+                // Heurystyka koloru skóry (działa na zdjęciach kolorowych, dla szarych zwraca 0)
+                const isColor = Math.abs(r - g) > 8 || Math.abs(r - b) > 8;
+                const isSkin = isColor && (r > 85 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 12);
+                skin[p] = isSkin ? 1 : 0;
+            }
+
+            // Budowa obrazu całkowego (Integral Image) dla jasności i maski skóry
+            const iw = w + 1;
+            const ih = h + 1;
+            const iiGray = new Float64Array(iw * ih);
+            const iiSkin = new Float64Array(iw * ih);
+
+            for (let y = 1; y <= h; y++) {
+                let rowGray = 0;
+                let rowSkin = 0;
+                for (let x = 1; x <= w; x++) {
+                    const p = (y - 1) * w + (x - 1);
+                    rowGray += gray[p];
+                    rowSkin += skin[p];
+                    iiGray[y * iw + x] = iiGray[(y - 1) * iw + x] + rowGray;
+                    iiSkin[y * iw + x] = iiSkin[(y - 1) * iw + x] + rowSkin;
+                }
+            }
+
+            function rectMean(ii, rx, ry, rw, rh) {
+                const x1 = Math.max(0, Math.min(w, Math.round(rx)));
+                const y1 = Math.max(0, Math.min(h, Math.round(ry)));
+                const x2 = Math.max(x1 + 1, Math.min(w, Math.round(rx + rw)));
+                const y2 = Math.max(y1 + 1, Math.min(h, Math.round(ry + rh)));
+                const area = (x2 - x1) * (y2 - y1);
+                const sum = ii[y2 * iw + x2] - ii[y1 * iw + x2] - ii[y2 * iw + x1] + ii[y1 * iw + x1];
+                return sum / area;
+            }
+
+            const hasColorImage = iiSkin[h * iw + w] > (w * h * 0.02);
+            let bestScore = -Infinity;
+            let bestBox = null;
+
+            const minDim = Math.min(w, h);
+            for (let scale = 0.28; scale <= 0.96; scale += 0.06) {
+                const winH = Math.round(minDim * scale);
+                const winW = Math.round(winH * 0.85);
+                if (winW < 24 || winH < 28 || winW > w || winH > h) continue;
+
+                const stepX = Math.max(3, Math.floor(winW * 0.07));
+                const stepY = Math.max(3, Math.floor(winH * 0.07));
+
+                for (let y = 0; y <= h - winH; y += stepY) {
+                    for (let x = 0; x <= w - winW; x += stepX) {
+                        // Cecha Haar 1: Pas oczu (ciemniejszy) vs czoło (jaśniejsze)
+                        const forehead = rectMean(iiGray, x + 0.2 * winW, y + 0.05 * winH, 0.6 * winW, 0.17 * winH);
+                        const eyeBand = rectMean(iiGray, x + 0.15 * winW, y + 0.24 * winH, 0.7 * winW, 0.18 * winH);
+                        // Cecha Haar 2: Pas oczu (ciemniejszy) vs policzki/nos (jaśniejsze)
+                        const cheekBand = rectMean(iiGray, x + 0.15 * winW, y + 0.44 * winH, 0.7 * winW, 0.20 * winH);
+                        // Cecha Haar 3: Grzbiet nosa (jaśniejszy) vs oczodoły (ciemniejsze)
+                        const leftEye = rectMean(iiGray, x + 0.16 * winW, y + 0.24 * winH, 0.24 * winW, 0.18 * winH);
+                        const noseBridge = rectMean(iiGray, x + 0.42 * winW, y + 0.24 * winH, 0.16 * winW, 0.22 * winH);
+                        const rightEye = rectMean(iiGray, x + 0.60 * winW, y + 0.24 * winH, 0.24 * winW, 0.18 * winH);
+                        // Symetria lewa-prawa
+                        const leftHalf = rectMean(iiGray, x + 0.1 * winW, y + 0.15 * winH, 0.4 * winW, 0.7 * winH);
+                        const rightHalf = rectMean(iiGray, x + 0.5 * winW, y + 0.15 * winH, 0.4 * winW, 0.7 * winH);
+
+                        const haar1 = forehead - eyeBand;
+                        const haar2 = cheekBand - eyeBand;
+                        const haar3 = noseBridge - 0.5 * (leftEye + rightEye);
+                        const symPenalty = Math.abs(leftHalf - rightHalf);
+
+                        if (haar1 < 1 || haar2 < 1) continue;
+
+                        let score = haar1 * 1.1 + haar2 * 1.3 + haar3 * 0.8 - symPenalty * 0.7;
+                        if (hasColorImage) {
+                            const skinRatio = rectMean(iiSkin, x + 0.15 * winW, y + 0.15 * winH, 0.7 * winW, 0.7 * winH);
+                            score += skinRatio * 45;
+                        }
+
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestBox = { x, y, w: winW, h: winH, method: "Kaskada cech Haar-like (Integral Image)" };
+                        }
+                    }
+                }
+            }
+
+            if (bestBox) return bestBox;
+
+            // Centralny kadr awaryjny
+            const fw = Math.round(w * 0.65);
+            const fh = Math.round(h * 0.75);
+            return {
+                x: Math.round((w - fw) / 2),
+                y: Math.round((h - fh) / 2),
+                w: fw,
+                h: fh,
+                method: "Kadr centralny (fallback)"
+            };
+        }
+
+        // --- Normalizacja: przycięcie + skala szarości + skalowanie dwuliniowe 100x100 + wyrównanie histogramu ---
+        function normalizeFaceRegion(sourceCanvas, bbox, equalize = true) {
+            const sw = sourceCanvas.width;
+            const sh = sourceCanvas.height;
+            const sctx = sourceCanvas.getContext("2d");
+            const fullData = sctx.getImageData(0, 0, sw, sh).data;
+
+            // Najpierw skala szarości całego obrazu źródłowego
+            const srcGray = new Float32Array(sw * sh);
+            for (let p = 0, i = 0; p < sw * sh; p++, i += 4) {
+                srcGray[p] = 0.299 * fullData[i] + 0.587 * fullData[i + 1] + 0.114 * fullData[i + 2];
+            }
+
+            const out = new Uint8Array(FACE_NORM_SIZE * FACE_NORM_SIZE);
+            const bx = Math.max(0, Math.min(sw - 1, bbox.x));
+            const by = Math.max(0, Math.min(sh - 1, bbox.y));
+            const bw = Math.max(1, Math.min(sw - bx, bbox.w));
+            const bh = Math.max(1, Math.min(sh - by, bbox.h));
+
+            // Skalowanie dwuliniowe (bilinear interpolation) wyciętego obszaru do 100x100
+            for (let dy = 0; dy < FACE_NORM_SIZE; dy++) {
+                const sy = by + ((dy + 0.5) * bh) / FACE_NORM_SIZE - 0.5;
+                const y0 = Math.max(0, Math.min(sh - 1, Math.floor(sy)));
+                const y1 = Math.max(0, Math.min(sh - 1, y0 + 1));
+                const wy = Math.max(0, sy - y0);
+
+                for (let dx = 0; dx < FACE_NORM_SIZE; dx++) {
+                    const sx = bx + ((dx + 0.5) * bw) / FACE_NORM_SIZE - 0.5;
+                    const x0 = Math.max(0, Math.min(sw - 1, Math.floor(sx)));
+                    const x1 = Math.max(0, Math.min(sw - 1, x0 + 1));
+                    const wx = Math.max(0, sx - x0);
+
+                    const v00 = srcGray[y0 * sw + x0];
+                    const v10 = srcGray[y0 * sw + x1];
+                    const v01 = srcGray[y1 * sw + x0];
+                    const v11 = srcGray[y1 * sw + x1];
+
+                    const interp = (1 - wy) * ((1 - wx) * v00 + wx * v10) + wy * ((1 - wx) * v01 + wx * v11);
+                    out[dy * FACE_NORM_SIZE + dx] = Math.round(Math.max(0, Math.min(255, interp)));
+                }
+            }
+
+            if (equalize) {
+                const hist = new Array(256).fill(0);
+                for (let i = 0; i < out.length; i++) hist[out[i]]++;
+                const cdf = new Array(256).fill(0);
+                cdf[0] = hist[0];
+                for (let i = 1; i < 256; i++) cdf[i] = cdf[i - 1] + hist[i];
+                const cdfMin = cdf.find(v => v > 0) || 0;
+                const denom = Math.max(1, out.length - cdfMin);
+                for (let i = 0; i < out.length; i++) {
+                    out[i] = Math.round(((cdf[out[i]] - cdfMin) / denom) * 255);
+                }
+            }
+
+            return out;
+        }
+
+        // --- Własna implementacja LBPH (kody LBP 8-sąsiedztwa + histogramy w siatce G×G) ---
+        function computeLbpAndDescriptor(gray100, gridSize) {
+            const W = FACE_NORM_SIZE;
+            const H = FACE_NORM_SIZE;
+            const lbpMap = new Uint8Array(W * H);
+
+            // 1. Obliczenie 8-bitowego kodu LBP dla każdego piksela wewnętrznego
+            for (let y = 1; y < H - 1; y++) {
+                for (let x = 1; x < W - 1; x++) {
+                    const idx = y * W + x;
+                    const center = gray100[idx];
+                    let code = 0;
+                    if (gray100[(y - 1) * W + (x - 1)] >= center) code |= 128; // NW
+                    if (gray100[(y - 1) * W + x]       >= center) code |= 64;  // N
+                    if (gray100[(y - 1) * W + (x + 1)] >= center) code |= 32;  // NE
+                    if (gray100[y * W + (x + 1)]       >= center) code |= 16;  // E
+                    if (gray100[(y + 1) * W + (x + 1)] >= center) code |= 8;   // SE
+                    if (gray100[(y + 1) * W + x]       >= center) code |= 4;   // S
+                    if (gray100[(y + 1) * W + (x - 1)] >= center) code |= 2;   // SW
+                    if (gray100[y * W + (x - 1)]       >= center) code |= 1;   // W
+                    lbpMap[idx] = code;
+                }
+            }
+
+            // 2. Podział na siatkę gridSize × gridSize komórek i konkatenacja znormalizowanych histogramów
+            const numCells = gridSize * gridSize;
+            const descriptor = new Float32Array(numCells * 256);
+
+            for (let gy = 0; gy < gridSize; gy++) {
+                const yStart = Math.floor((gy * H) / gridSize);
+                const yEnd = Math.floor(((gy + 1) * H) / gridSize);
+
+                for (let gx = 0; gx < gridSize; gx++) {
+                    const xStart = Math.floor((gx * W) / gridSize);
+                    const xEnd = Math.floor(((gx + 1) * W) / gridSize);
+
+                    const cellIndex = gy * gridSize + gx;
+                    const histOffset = cellIndex * 256;
+                    let pixelCount = 0;
+
+                    for (let y = yStart; y < yEnd; y++) {
+                        for (let x = xStart; x < xEnd; x++) {
+                            const code = lbpMap[y * W + x];
+                            descriptor[histOffset + code] += 1;
+                            pixelCount++;
+                        }
+                    }
+
+                    // Normalizacja L1 histogramu komórki (niezależność od rozmiaru komórki)
+                    if (pixelCount > 0) {
+                        for (let b = 0; b < 256; b++) {
+                            descriptor[histOffset + b] /= pixelCount;
+                        }
+                    }
+                }
+            }
+
+            return { lbpMap, descriptor };
+        }
+
+        // --- Odległość Chi-Kwadrat między dwoma deskryptorami LBPH ---
+        function chiSquareDistance(histA, histB) {
+            let dist = 0;
+            const len = Math.min(histA.length, histB.length);
+            for (let i = 0; i < len; i++) {
+                const sum = histA[i] + histB[i];
+                if (sum > 1e-12) {
+                    const diff = histA[i] - histB[i];
+                    dist += (diff * diff) / sum;
+                }
+            }
+            return dist;
+        }
+
+        function drawGray100ToCanvas(targetCanvas, gray100) {
+            targetCanvas.width = FACE_NORM_SIZE;
+            targetCanvas.height = FACE_NORM_SIZE;
+            const tctx = targetCanvas.getContext("2d");
+            const imgData = tctx.createImageData(FACE_NORM_SIZE, FACE_NORM_SIZE);
+            for (let p = 0, i = 0; p < gray100.length; p++, i += 4) {
+                const v = gray100[p];
+                imgData.data[i] = imgData.data[i + 1] = imgData.data[i + 2] = v;
+                imgData.data[i + 3] = 255;
+            }
+            tctx.putImageData(imgData, 0, 0);
+        }
+
+        async function autoDetectAndNormalizeFace() {
+            if (!currentSourceFaceImg) return;
+            currentFaceBBox = await detectFaceBoundingBox(currentSourceFaceImg);
+            document.getElementById("cropX").value = currentFaceBBox.x;
+            document.getElementById("cropY").value = currentFaceBBox.y;
+            document.getElementById("cropW").value = currentFaceBBox.w;
+            document.getElementById("cropH").value = currentFaceBBox.h;
+            processCurrentFaceImage();
+        }
+
+        function manualCropUpdate() {
+            if (!currentSourceFaceImg) return;
+            currentFaceBBox = {
+                x: parseInt(document.getElementById("cropX").value, 10) || 0,
+                y: parseInt(document.getElementById("cropY").value, 10) || 0,
+                w: Math.max(10, parseInt(document.getElementById("cropW").value, 10) || 50),
+                h: Math.max(10, parseInt(document.getElementById("cropH").value, 10) || 50),
+                method: "Korekta ręczna ramki"
+            };
+            processCurrentFaceImage();
+        }
+
+        function processCurrentFaceImage() {
+            if (!currentSourceFaceImg || !currentFaceBBox) return;
+
+            // 1. Rysowanie obrazu wejściowego z ramką wykrytej twarzy
+            const detCanvas = document.getElementById("faceDetectedCanvas");
+            detCanvas.width = currentSourceFaceImg.width;
+            detCanvas.height = currentSourceFaceImg.height;
+            const dctx = detCanvas.getContext("2d");
+            dctx.drawImage(currentSourceFaceImg, 0, 0);
+
+            dctx.strokeStyle = "#16a34a";
+            dctx.lineWidth = Math.max(2, Math.round(detCanvas.width / 120));
+            dctx.strokeRect(currentFaceBBox.x, currentFaceBBox.y, currentFaceBBox.w, currentFaceBBox.h);
+
+            document.getElementById("faceDetectionInfo").textContent =
+                `Metoda: ${currentFaceBBox.method} (${currentFaceBBox.w}×${currentFaceBBox.h} px)`;
+
+            // 2. Normalizacja (przycięcie + skala szarości + 100x100)
+            const eq = document.getElementById("faceHistEq").checked;
+            currentNormalizedGray = normalizeFaceRegion(currentSourceFaceImg, currentFaceBBox, eq);
+            drawGray100ToCanvas(document.getElementById("faceNormalizedCanvas"), currentNormalizedGray);
+
+            // 3. Wyznaczenie mapy LBP i deskryptora
+            const gridSize = parseInt(document.getElementById("lbpGridSize").value, 10) || 8;
+            const { lbpMap, descriptor } = computeLbpAndDescriptor(currentNormalizedGray, gridSize);
+            currentLbpMap = lbpMap;
+            drawGray100ToCanvas(document.getElementById("faceLbpCanvas"), currentLbpMap);
+            document.getElementById("lbpDescriptorInfo").textContent =
+                `Siatka ${gridSize}×${gridSize}, długość wektora: ${descriptor.length}`;
+        }
+
+        function onLbphParamChange() {
+            const gridSize = parseInt(document.getElementById("lbpGridSize").value, 10) || 8;
+            document.getElementById("lbpGridSizeLabel").textContent = `${gridSize} × ${gridSize}`;
+            document.getElementById("lbpVectorLen").textContent = gridSize * gridSize * 256;
+
+            // Przelicz deskryptory dla wszystkich wzorców w bazie
+            faceGallery.forEach(item => {
+                item.gridSize = gridSize;
+                item.descriptor = computeLbpAndDescriptor(item.gray100, gridSize).descriptor;
+            });
+
+            if (currentNormalizedGray) {
+                processCurrentFaceImage();
+                if (lastQueryMode === "identify") identifyCurrentFace();
+                else if (lastQueryMode === "verify") verifyCurrentFace();
+            }
+        }
+
+        function onThresholdSliderChange() {
+            const val = parseFloat(document.getElementById("faceThresholdSlider").value);
+            document.getElementById("faceThresholdLabel").textContent = val.toFixed(1);
+
+            if (lastQueryMode === "identify") identifyCurrentFace();
+            else if (lastQueryMode === "verify") verifyCurrentFace();
+
+            if (lastEvaluationSweep) {
+                updateMetricsForCurrentThreshold();
+                drawFarFrrChart(lastEvaluationSweep);
+            }
+        }
+
+        // --- Tryb 1: Rejestracja osoby w bazie ---
+        function registerCurrentFace() {
+            if (!currentNormalizedGray) {
+                alert("Najpierw wczytaj zdjęcie twarzy!");
+                return;
+            }
+            const nameInput = document.getElementById("registerPersonName");
+            const label = nameInput.value.trim();
+            if (!label) {
+                alert("Podaj nazwę lub identyfikator rejestrowanej osoby!");
+                return;
+            }
+
+            const gridSize = parseInt(document.getElementById("lbpGridSize").value, 10) || 8;
+            const { descriptor } = computeLbpAndDescriptor(currentNormalizedGray, gridSize);
+
+            faceGallery.push({
+                id: Date.now() + Math.random(),
+                label: label,
+                gray100: new Uint8Array(currentNormalizedGray),
+                gridSize: gridSize,
+                descriptor: descriptor
+            });
+
+            refreshGalleryUI();
+            const box = document.getElementById("faceDecisionBox");
+            box.className = "decision-banner decision-accept";
+            box.innerHTML = `<strong>Rejestracja zakończona:</strong> Dodano wzorzec twarzy dla osoby <strong>${label}</strong> (łącznie w bazie: ${faceGallery.length} próbek).`;
+        }
+
+        function removeGalleryItem(index) {
+            faceGallery.splice(index, 1);
+            refreshGalleryUI();
+        }
+
+        function clearFaceGallery() {
+            faceGallery = [];
+            refreshGalleryUI();
+        }
+
+        function refreshGalleryUI() {
+            const container = document.getElementById("faceGalleryContainer");
+            const select = document.getElementById("verifyPersonSelect");
+            const uniqueLabels = [...new Set(faceGallery.map(item => item.label))];
+
+            document.getElementById("galleryCount").textContent = faceGallery.length;
+            document.getElementById("uniquePersonsCount").textContent = uniqueLabels.length;
+
+            const prevSelected = select.value;
+            select.innerHTML = "";
+            if (uniqueLabels.length === 0) {
+                select.innerHTML = '<option value="">-- Najpierw zarejestruj osoby --</option>';
+            } else {
+                uniqueLabels.forEach(lbl => {
+                    const opt = document.createElement("option");
+                    opt.value = lbl;
+                    opt.textContent = lbl;
+                    select.appendChild(opt);
+                });
+                if (uniqueLabels.includes(prevSelected)) select.value = prevSelected;
+            }
+
+            if (faceGallery.length === 0) {
+                container.innerHTML = '<span style="color: #6b7280; font-size: 13px; padding: 8px;">Baza jest pusta. Dodaj zdjęcia powyżej lub załaduj zbiór testowy poniżej.</span>';
+                return;
+            }
+
+            container.innerHTML = "";
+            faceGallery.forEach((item, idx) => {
+                const card = document.createElement("div");
+                card.className = "gallery-item";
+                const c = document.createElement("canvas");
+                drawGray100ToCanvas(c, item.gray100);
+                const title = document.createElement("div");
+                title.style.fontWeight = "bold";
+                title.style.overflow = "hidden";
+                title.style.textOverflow = "ellipsis";
+                title.textContent = item.label;
+                const delBtn = document.createElement("button");
+                delBtn.textContent = "Usuń";
+                delBtn.style.fontSize = "10px";
+                delBtn.style.marginTop = "3px";
+                delBtn.style.cursor = "pointer";
+                delBtn.onclick = () => removeGalleryItem(idx);
+
+                card.appendChild(c);
+                card.appendChild(title);
+                card.appendChild(delBtn);
+                container.appendChild(card);
+            });
+        }
+
+        // --- Tryb 2: Identyfikacja (1:N, klasyfikacja 1-NN z progiem decyzyjnym) ---
+        function identifyCurrentFace() {
+            if (!currentNormalizedGray) {
+                alert("Najpierw wczytaj zdjęcie twarzy!");
+                return;
+            }
+            if (faceGallery.length === 0) {
+                alert("Baza twarzy jest pusta! Zarejestruj najpierw co najmniej jedną osobę.");
+                return;
+            }
+
+            lastQueryMode = "identify";
+            const gridSize = parseInt(document.getElementById("lbpGridSize").value, 10) || 8;
+            const threshold = parseFloat(document.getElementById("faceThresholdSlider").value);
+            const probeDesc = computeLbpAndDescriptor(currentNormalizedGray, gridSize).descriptor;
+
+            let bestMatch = null;
+            let bestDist = Infinity;
+
+            for (const item of faceGallery) {
+                const dist = chiSquareDistance(probeDesc, item.descriptor);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestMatch = item;
+                }
+            }
+
+            drawGray100ToCanvas(document.getElementById("faceNearestCanvas"), bestMatch.gray100);
+            document.getElementById("faceNearestInfo").textContent =
+                `Najbliższy: ${bestMatch.label} (d = ${bestDist.toFixed(2)})`;
+
+            const accepted = bestDist <= threshold;
+            const box = document.getElementById("faceDecisionBox");
+            box.className = "decision-banner " + (accepted ? "decision-accept" : "decision-reject");
+            box.innerHTML = `
+                <strong>Tryb: IDENTYFIKACJA (1:N – Najbliższy sąsiad 1-NN)</strong><br>
+                Najbliższy wzorzec w bazie: <strong>${bestMatch.label}</strong> | Odległość &chi;&sup2;: <strong>${bestDist.toFixed(2)}</strong> | Próg decyzyjny: <strong>${threshold.toFixed(1)}</strong><br>
+                Decyzja systemu: <strong>${accepted ? "ZAAKCEPTUJ – Zidentyfikowano osobę: " + bestMatch.label : "ODRZUĆ – Osoba spoza bazy (odległość przekracza próg)"}</strong>
+            `;
+        }
+
+        // --- Tryb 3: Weryfikacja (1:1 – „Czy to jest osoba X?”) ---
+        function verifyCurrentFace() {
+            if (!currentNormalizedGray) {
+                alert("Najpierw wczytaj zdjęcie twarzy!");
+                return;
+            }
+            const claimedLabel = document.getElementById("verifyPersonSelect").value;
+            if (!claimedLabel) {
+                alert("Wybierz z listy osobę, której tożsamość chcesz zweryfikować.");
+                return;
+            }
+
+            lastQueryMode = "verify";
+            const gridSize = parseInt(document.getElementById("lbpGridSize").value, 10) || 8;
+            const threshold = parseFloat(document.getElementById("faceThresholdSlider").value);
+            const probeDesc = computeLbpAndDescriptor(currentNormalizedGray, gridSize).descriptor;
+
+            const candidateTemplates = faceGallery.filter(item => item.label === claimedLabel);
+            let bestDist = Infinity;
+            let bestTemplate = candidateTemplates[0];
+
+            for (const tpl of candidateTemplates) {
+                const dist = chiSquareDistance(probeDesc, tpl.descriptor);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestTemplate = tpl;
+                }
+            }
+
+            drawGray100ToCanvas(document.getElementById("faceNearestCanvas"), bestTemplate.gray100);
+            document.getElementById("faceNearestInfo").textContent =
+                `Wzorzec ${claimedLabel} (d = ${bestDist.toFixed(2)})`;
+
+            const accepted = bestDist <= threshold;
+            const box = document.getElementById("faceDecisionBox");
+            box.className = "decision-banner " + (accepted ? "decision-accept" : "decision-reject");
+            box.innerHTML = `
+                <strong>Tryb: WERYFIKACJA (1:1 – Deklarowana tożsamość: ${claimedLabel})</strong><br>
+                Minimalna odległość &chi;&sup2; do wzorców osoby <strong>${claimedLabel}</strong>: <strong>${bestDist.toFixed(2)}</strong> | Próg decyzyjny: <strong>${threshold.toFixed(1)}</strong><br>
+                Decyzja systemu: <strong>${accepted ? "ZAAKCEPTUJ – Tożsamość potwierdzona" : "ODRZUĆ – Tożsamość odrzucona"}</strong>
+            `;
+        }
+
+        // --- Obsługa zbioru testowego (np. ORL/AT&T) oraz obliczanie FAR, FRR, EER ---
+        function inferPersonLabelFromFile(file) {
+            // Jeśli wczytano z folderu (webkitRelativePath = "orl/s12/3.pgm" -> "s12")
+            if (file.webkitRelativePath) {
+                const parts = file.webkitRelativePath.split("/").filter(Boolean);
+                if (parts.length >= 2) {
+                    return parts[parts.length - 2];
+                }
+            }
+            // W przeciwnym razie z nazwy pliku (np. "s12_3.pgm" -> "s12", "Jan_1.jpg" -> "Jan")
+            const base = file.name.replace(/\.[^/.]+$/, "");
+            const match = base.match(/^([a-zA-Z0-9-]+?)[_-]\d+$/);
+            return match ? match[1] : base;
+        }
+
+        async function handleDatasetFilesUpload(event) {
+            const files = Array.from(event.target.files || []).filter(f =>
+                /\.(pgm|jpg|jpeg|png|bmp)$/i.test(f.name)
+            );
+            if (files.length === 0) {
+                alert("Nie znaleziono obsługiwanych plików obrazów (.pgm, .jpg, .png, .bmp).");
+                return;
+            }
+
+            document.getElementById("datasetStatusText").textContent =
+                `Wczytywanie i normalizacja ${files.length} obrazów...`;
+
+            evaluationDataset = [];
+            const eq = document.getElementById("faceHistEq").checked;
+
+            for (const f of files) {
+                try {
+                    const c = await loadAnyImageFileAsCanvas(f);
+                    const label = inferPersonLabelFromFile(f);
+                    // Obrazy ze zbioru ORL/AT&T są już skadrowanymi twarzami
+                    const bbox = (c.width <= 140 && c.height <= 150)
+                        ? { x: 0, y: 0, w: c.width, h: c.height }
+                        : await detectFaceBoundingBox(c);
+                    const gray100 = normalizeFaceRegion(c, bbox, eq);
+                    evaluationDataset.push({ label, gray100 });
+                } catch (err) {
+                    console.warn("Pominięto plik:", f.name, err);
+                }
+            }
+
+            const uniquePersons = [...new Set(evaluationDataset.map(d => d.label))];
+            document.getElementById("datasetStatusText").textContent =
+                `Załadowano zbiór: ${evaluationDataset.length} obrazów, ${uniquePersons.length} unikalnych osób.`;
+        }
+
+        function loadTrainSplitIntoGallery() {
+            if (evaluationDataset.length === 0) {
+                alert("Najpierw załaduj zbiór testowy!");
+                return;
+            }
+            const trainPerPerson = Math.max(1, parseInt(document.getElementById("trainSamplesPerPerson").value, 10) || 5);
+            const gridSize = parseInt(document.getElementById("lbpGridSize").value, 10) || 8;
+
+            const byPerson = {};
+            evaluationDataset.forEach(item => {
+                if (!byPerson[item.label]) byPerson[item.label] = [];
+                byPerson[item.label].push(item);
+            });
+
+            faceGallery = [];
+            Object.entries(byPerson).forEach(([label, items]) => {
+                const count = Math.min(trainPerPerson, Math.max(1, items.length - 1));
+                for (let i = 0; i < count; i++) {
+                    faceGallery.push({
+                        id: Math.random(),
+                        label,
+                        gray100: items[i].gray100,
+                        gridSize,
+                        descriptor: computeLbpAndDescriptor(items[i].gray100, gridSize).descriptor
+                    });
+                }
+            });
+
+            refreshGalleryUI();
+            alert(`Załadowano ${faceGallery.length} wzorców treningowych do aktywnej bazy.`);
+        }
+
+        function runBiometricEvaluation() {
+            if (evaluationDataset.length === 0) {
+                alert("Najpierw załaduj zbiór testowy (np. ORL/AT&T) z dysku!");
+                return;
+            }
+
+            const trainPerPerson = Math.max(1, parseInt(document.getElementById("trainSamplesPerPerson").value, 10) || 5);
+            const gridSize = parseInt(document.getElementById("lbpGridSize").value, 10) || 8;
+
+            const byPerson = {};
+            evaluationDataset.forEach(item => {
+                if (!byPerson[item.label]) byPerson[item.label] = [];
+                byPerson[item.label].push({
+                    label: item.label,
+                    gray100: item.gray100,
+                    descriptor: computeLbpAndDescriptor(item.gray100, gridSize).descriptor
+                });
+            });
+
+            const trainSet = [];
+            const testSet = [];
+
+            Object.values(byPerson).forEach(samples => {
+                if (samples.length < 2) return;
+                const splitIdx = Math.min(trainPerPerson, samples.length - 1);
+                for (let i = 0; i < samples.length; i++) {
+                    if (i < splitIdx) trainSet.push(samples[i]);
+                    else testSet.push(samples[i]);
+                }
+            });
+
+            if (trainSet.length === 0 || testSet.length === 0) {
+                alert("Zbiór wymaga co najmniej 2 zdjęć na osobę, aby podzielić go na część treningową i testową.");
+                return;
+            }
+
+            // Zbieranie wyników:
+            // - genuineScores: minimalna odległość próbki testowej do wzorców TEJ SAMEJ osoby
+            // - impostorScores: odległości próbki testowej do wzorców INNYCH osób
+            // - rank1Correct: dokładność identyfikacji metodą najbliższego sąsiada (1-NN)
+            const genuineScores = [];
+            const impostorScores = [];
+            let rank1Correct = 0;
+
+            const uniqueTrainLabels = [...new Set(trainSet.map(t => t.label))];
+
+            for (const probe of testSet) {
+                let nearestLabel = null;
+                let nearestDist = Infinity;
+
+                // Najbliższy sąsiad wśród całego zbioru treningowego (Rank-1 Identification)
+                for (const ref of trainSet) {
+                    const d = chiSquareDistance(probe.descriptor, ref.descriptor);
+                    if (d < nearestDist) {
+                        nearestDist = d;
+                        nearestLabel = ref.label;
+                    }
+                }
+                if (nearestLabel === probe.label) rank1Correct++;
+
+                // Próby weryfikacji 1:1 dla każdej zarejestrowanej tożsamości
+                for (const claimedLabel of uniqueTrainLabels) {
+                    let minDistForClaim = Infinity;
+                    for (const ref of trainSet) {
+                        if (ref.label === claimedLabel) {
+                            const d = chiSquareDistance(probe.descriptor, ref.descriptor);
+                            if (d < minDistForClaim) minDistForClaim = d;
+                        }
+                    }
+                    if (claimedLabel === probe.label) {
+                        genuineScores.push(minDistForClaim);
+                    } else {
+                        impostorScores.push(minDistForClaim);
+                    }
+                }
+            }
+
+            const allScores = [...genuineScores, ...impostorScores];
+            const minScore = Math.min(...allScores);
+            const maxScore = Math.max(...allScores);
+            const margin = (maxScore - minScore) * 0.05 || 1;
+            const sweepMin = Math.max(0, minScore - margin);
+            const sweepMax = maxScore + margin;
+
+            // Dopasuj zakres suwaka progu decyzyjnego do zakresu odległości zbioru
+            const slider = document.getElementById("faceThresholdSlider");
+            slider.min = sweepMin.toFixed(1);
+            slider.max = sweepMax.toFixed(1);
+
+            const steps = 120;
+            const thresholds = [];
+            const farValues = [];
+            const frrValues = [];
+
+            let eer = 100;
+            let eerThreshold = (sweepMin + sweepMax) / 2;
+            let minDiff = Infinity;
+
+            for (let s = 0; s <= steps; s++) {
+                const t = sweepMin + ((sweepMax - sweepMin) * s) / steps;
+                const falseAccepts = impostorScores.filter(d => d <= t).length;
+                const falseRejects = genuineScores.filter(d => d > t).length;
+
+                const far = impostorScores.length > 0 ? (falseAccepts / impostorScores.length) * 100 : 0;
+                const frr = genuineScores.length > 0 ? (falseRejects / genuineScores.length) * 100 : 0;
+
+                thresholds.push(t);
+                farValues.push(far);
+                frrValues.push(frr);
+
+                const diff = Math.abs(far - frr);
+                if (diff < minDiff) {
+                    minDiff = diff;
+                    eer = (far + frr) / 2;
+                    eerThreshold = t;
+                }
+            }
+
+            // Ustaw suwak domyślnie na próg EER
+            slider.value = eerThreshold.toFixed(1);
+            document.getElementById("faceThresholdLabel").textContent = eerThreshold.toFixed(1);
+
+            const rank1Acc = (rank1Correct / testSet.length) * 100;
+            document.getElementById("metricAccuracy").textContent = `${rank1Acc.toFixed(2)}%`;
+            document.getElementById("metricEer").textContent = `${eer.toFixed(2)}% (T=${eerThreshold.toFixed(1)})`;
+
+            lastEvaluationSweep = {
+                thresholds,
+                farValues,
+                frrValues,
+                eer,
+                eerThreshold,
+                genuineScores,
+                impostorScores,
+                trainCount: trainSet.length,
+                testCount: testSet.length
+            };
+
+            updateMetricsForCurrentThreshold();
+            drawFarFrrChart(lastEvaluationSweep);
+        }
+
+        function updateMetricsForCurrentThreshold() {
+            if (!lastEvaluationSweep) return;
+            const t = parseFloat(document.getElementById("faceThresholdSlider").value);
+            const { genuineScores, impostorScores } = lastEvaluationSweep;
+
+            const far = impostorScores.length > 0
+                ? (impostorScores.filter(d => d <= t).length / impostorScores.length) * 100
+                : 0;
+            const frr = genuineScores.length > 0
+                ? (genuineScores.filter(d => d > t).length / genuineScores.length) * 100
+                : 0;
+
+            document.getElementById("metricFar").textContent = `${far.toFixed(2)}%`;
+            document.getElementById("metricFrr").textContent = `${frr.toFixed(2)}%`;
+        }
+
+        function drawFarFrrChart(sweep) {
+            const c = document.getElementById("farFrrChartCanvas");
+            const ctxChart = c.getContext("2d");
+            const W = c.width;
+            const H = c.height;
+
+            ctxChart.clearRect(0, 0, W, H);
+            ctxChart.fillStyle = "#ffffff";
+            ctxChart.fillRect(0, 0, W, H);
+
+            const padL = 60, padR = 30, padT = 35, padB = 50;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+
+            const tMin = sweep.thresholds[0];
+            const tMax = sweep.thresholds[sweep.thresholds.length - 1];
+            const tSpan = Math.max(1e-6, tMax - tMin);
+
+            function toX(t) { return padL + ((t - tMin) / tSpan) * plotW; }
+            function toY(pct) { return padT + plotH - (pct / 100) * plotH; }
+
+            // Siatka pozioma
+            ctxChart.strokeStyle = "#e5e7eb";
+            ctxChart.lineWidth = 1;
+            ctxChart.font = "11px Arial";
+            ctxChart.fillStyle = "#4b5563";
+            ctxChart.textAlign = "right";
+
+            for (let pct = 0; pct <= 100; pct += 20) {
+                const y = toY(pct);
+                ctxChart.beginPath();
+                ctxChart.moveTo(padL, y);
+                ctxChart.lineTo(padL + plotW, y);
+                ctxChart.stroke();
+                ctxChart.fillText(`${pct}%`, padL - 8, y + 4);
+            }
+
+            // Oś X – etykiety progu
+            ctxChart.textAlign = "center";
+            for (let i = 0; i <= 5; i++) {
+                const tVal = tMin + (tSpan * i) / 5;
+                const x = toX(tVal);
+                ctxChart.beginPath();
+                ctxChart.moveTo(x, padT);
+                ctxChart.lineTo(x, padT + plotH);
+                ctxChart.stroke();
+                ctxChart.fillText(tVal.toFixed(1), x, padT + plotH + 18);
+            }
+
+            // Osie główne
+            ctxChart.strokeStyle = "#374151";
+            ctxChart.lineWidth = 1.5;
+            ctxChart.beginPath();
+            ctxChart.moveTo(padL, padT);
+            ctxChart.lineTo(padL, padT + plotH);
+            ctxChart.lineTo(padL + plotW, padT + plotH);
+            ctxChart.stroke();
+
+            // Krzywa FAR (czerwona)
+            ctxChart.strokeStyle = "#dc2626";
+            ctxChart.lineWidth = 2.5;
+            ctxChart.beginPath();
+            sweep.thresholds.forEach((t, idx) => {
+                const x = toX(t);
+                const y = toY(sweep.farValues[idx]);
+                if (idx === 0) ctxChart.moveTo(x, y);
+                else ctxChart.lineTo(x, y);
+            });
+            ctxChart.stroke();
+
+            // Krzywa FRR (niebieska)
+            ctxChart.strokeStyle = "#2563eb";
+            ctxChart.lineWidth = 2.5;
+            ctxChart.beginPath();
+            sweep.thresholds.forEach((t, idx) => {
+                const x = toX(t);
+                const y = toY(sweep.frrValues[idx]);
+                if (idx === 0) ctxChart.moveTo(x, y);
+                else ctxChart.lineTo(x, y);
+            });
+            ctxChart.stroke();
+
+            // Pionowa linia aktualnego progu z suwaka
+            const currentT = parseFloat(document.getElementById("faceThresholdSlider").value);
+            if (currentT >= tMin && currentT <= tMax) {
+                const curX = toX(currentT);
+                ctxChart.save();
+                ctxChart.setLineDash([5, 4]);
+                ctxChart.strokeStyle = "#059669";
+                ctxChart.lineWidth = 1.8;
+                ctxChart.beginPath();
+                ctxChart.moveTo(curX, padT);
+                ctxChart.lineTo(curX, padT + plotH);
+                ctxChart.stroke();
+                ctxChart.restore();
+            }
+
+            // Punkt przecięcia EER
+            const eerX = toX(sweep.eerThreshold);
+            const eerY = toY(sweep.eer);
+            ctxChart.fillStyle = "#111827";
+            ctxChart.beginPath();
+            ctxChart.arc(eerX, eerY, 5, 0, 2 * Math.PI);
+            ctxChart.fill();
+
+            ctxChart.font = "bold 12px Arial";
+            ctxChart.textAlign = "left";
+            ctxChart.fillText(`EER = ${sweep.eer.toFixed(2)}% (T = ${sweep.eerThreshold.toFixed(1)})`, Math.min(W - 210, eerX + 10), Math.max(padT + 15, eerY - 8));
+
+            // Tytuł i opisy osi
+            ctxChart.font = "bold 13px Arial";
+            ctxChart.fillStyle = "#111827";
+            ctxChart.textAlign = "center";
+            ctxChart.fillText(`Krzywe FAR i FRR względem progu decyzyjnego χ² (Trening: ${sweep.trainCount}, Test: ${sweep.testCount})`, W / 2, 20);
+            ctxChart.fillText("Próg decyzyjny (odległość χ²)", padL + plotW / 2, H - 10);
+
+            ctxChart.save();
+            ctxChart.translate(16, padT + plotH / 2);
+            ctxChart.rotate(-Math.PI / 2);
+            ctxChart.fillText("Współczynnik błędu [%]", 0, 0);
+            ctxChart.restore();
+
+            // Legenda
+            const legX = padL + plotW - 185;
+            const legY = padT + 12;
+            ctxChart.fillStyle = "rgba(255,255,255,0.9)";
+            ctxChart.fillRect(legX, legY, 175, 58);
+            ctxChart.strokeStyle = "#cbd5e1";
+            ctxChart.strokeRect(legX, legY, 175, 58);
+
+            ctxChart.font = "11px Arial";
+            ctxChart.textAlign = "left";
+            ctxChart.fillStyle = "#dc2626";
+            ctxChart.fillRect(legX + 8, legY + 10, 14, 3);
+            ctxChart.fillStyle = "#111827";
+            ctxChart.fillText("FAR (False Accept Rate)", legX + 28, legY + 15);
+
+            ctxChart.fillStyle = "#2563eb";
+            ctxChart.fillRect(legX + 8, legY + 27, 14, 3);
+            ctxChart.fillStyle = "#111827";
+            ctxChart.fillText("FRR (False Reject Rate)", legX + 28, legY + 32);
+
+            ctxChart.fillStyle = "#059669";
+            ctxChart.fillRect(legX + 8, legY + 44, 14, 3);
+            ctxChart.fillStyle = "#111827";
+            ctxChart.fillText("Aktualny próg decyzyjny", legX + 28, legY + 49);
+        }
+
+        function saveFaceCanvas(canvasId, filename) {
+            const c = document.getElementById(canvasId);
+            if (!c || c.width === 0) {
+                alert("Brak obrazu do zapisu!");
+                return;
+            }
+            const link = document.createElement("a");
+            link.download = filename;
+            link.href = c.toDataURL("image/png");
+            link.click();
+        }
+    </script>
+</body>
+</html>
+
